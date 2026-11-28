@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -73,6 +74,31 @@ def test_ingest_revoked_token(client, db_session, user_a):
     _, token = make_device(db_session, user_a.usuario_id, revoked=1)
     r = ingest(client, token, [make_item()])
     assert r.status_code == 401
+
+
+@pytest.mark.parametrize("auth_header,use_revoked", [
+    (None, False),
+    ("Bearer invalido", False),
+    ("Bearer " + "x" * 10, False),
+    ("Bearer revoked", True),
+])
+def test_ingest_empty_items_invalid_or_revoked_token_returns_401(client, db_session, user_a, auth_header, use_revoked):
+    """Auth deve acontecer antes da validação do corpo: token inválido/ausente/revogado + {"items":[]} => 401."""
+    if use_revoked:
+        _, token = make_device(db_session, user_a.usuario_id, revoked=1)
+        headers = {"Authorization": f"Bearer {token}"}
+    else:
+        make_device(db_session, user_a.usuario_id)  # garante que existe device, mas token usado é inválido/ausente
+        headers = {"Authorization": auth_header} if auth_header else {}
+    r = client.post("/ingest/notifications", headers=headers, json={"items": []})
+    assert r.status_code == 401
+
+
+def test_ingest_empty_items_valid_token_returns_422(client, db_session, user_a):
+    """Token válido + {"items":[]} deve falhar na validação do corpo (422), não na auth."""
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = client.post("/ingest/notifications", headers={"Authorization": f"Bearer {token}"}, json={"items": []})
+    assert r.status_code == 422
 
 
 def test_ingest_extra_field_rejected(client, db_session, user_a):
@@ -435,3 +461,150 @@ def test_ingest_auth_fail_limit_returns_429(client, db_session, user_a):
         assert r.status_code == 401
     r = client.post("/ingest/notifications", headers={"Authorization": "Bearer invalid"}, json={"items": [make_item()]})
     assert r.status_code == 429
+
+
+# ── Currency (v1.1) ──
+
+def _seed_moeda(db_session, abrev="USD", nome="Dólar", simbolo="US$", cotacao="5.00"):
+    from app.models import ContasMoeda
+    m = db_session.query(ContasMoeda).filter(ContasMoeda.contas_moedas_abrev == abrev).first()
+    if m:
+        return m
+    m = ContasMoeda(contas_moedas_nome=nome, contas_moedas_abrev=abrev, contas_moedas_simbolo=simbolo, contas_moedas_cotacao=cotacao)
+    db_session.add(m)
+    db_session.commit()
+    db_session.refresh(m)
+    return m
+
+
+def test_ingest_currency_default_brl(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    item = make_item(dedup_hash="b1" * 32)
+    assert "currency" not in item
+    r = ingest(client, token, [item])
+    assert r.status_code == 200
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == "b1" * 32).first()
+    assert p is not None
+    assert p.currency == "BRL"
+
+
+def test_ingest_currency_explicit_brl(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = ingest(client, token, [make_item(dedup_hash="b2" * 32, currency="BRL")])
+    assert r.status_code == 200
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == "b2" * 32).first()
+    assert p.currency == "BRL"
+
+
+def test_ingest_currency_supported_non_brl(client, db_session, user_a):
+    _seed_moeda(db_session, "USD")
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = ingest(client, token, [make_item(dedup_hash="b3" * 32, currency="USD")])
+    assert r.status_code == 200
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == "b3" * 32).first()
+    assert p.currency == "USD"
+
+
+@pytest.mark.parametrize("bad_currency", ["brl", "US$", "USDT", "R$", "12", ""])
+def test_ingest_currency_invalid_format_returns_422(client, db_session, user_a, bad_currency):
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = ingest(client, token, [make_item(dedup_hash="b4" * 32, currency=bad_currency)])
+    assert r.status_code == 422
+
+
+def test_ingest_currency_unsupported_returns_422(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = ingest(client, token, [make_item(dedup_hash="b5" * 32, currency="ZZZ")])
+    assert r.status_code == 422
+    detail = r.json().get("detail", "")
+    assert "ZZZ" in str(detail)
+
+
+def test_pending_serialization_includes_currency(client, db_session, user_a):
+    _seed_moeda(db_session, "EUR", nome="Euro", simbolo="€", cotacao="6.00")
+    _, token = make_device(db_session, user_a.usuario_id)
+    ingest(client, token, [make_item(dedup_hash="b6" * 32, currency="EUR")])
+    login_client(client, "usera")
+    r = client.get("/pending?status=pending", headers={"Accept": "application/json"})
+    assert r.status_code == 200
+    item = next(it for it in r.json()["items"] if it["dedup_hash"] == "b6" * 32)
+    assert item["currency"] == "EUR"
+
+
+def test_confirm_brl_unchanged(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    ingest(client, token, [make_item(dedup_hash="b7" * 32, kind="debit", amount=25.00, currency="BRL")])
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == "b7" * 32).first()
+    conta, cat = _seed_conta_categoria(db_session)
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(f"/pending/{p.id}/confirm", data={"conta": conta.conta_id, "categoria": cat.categorias_id, "csrftoken": csrf}, headers={"Accept": "application/json"})
+    assert r.status_code == 200
+    db_session.expire_all()
+    op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
+    assert float(op.operacoes_valor) == -25.00
+
+
+def test_confirm_non_brl_same_account_currency(client, db_session, user_a):
+    usd = _seed_moeda(db_session, "USD")
+    _, token = make_device(db_session, user_a.usuario_id)
+    ingest(client, token, [make_item(dedup_hash="b8" * 32, kind="debit", amount=10.00, currency="USD")])
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == "b8" * 32).first()
+    conta = ContaBancaria(nome_conta="Conta USD", tipo_conta=1, conta_moeda=usd.idcontas_moedas)
+    cat = Categoria(categorias_nome="Cat USD")
+    db_session.add_all([conta, cat])
+    db_session.commit()
+    db_session.refresh(conta)
+    db_session.refresh(cat)
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(f"/pending/{p.id}/confirm", data={"conta": conta.conta_id, "categoria": cat.categorias_id, "csrftoken": csrf}, headers={"Accept": "application/json"})
+    assert r.status_code == 200
+    db_session.expire_all()
+    op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
+    assert float(op.operacoes_valor) == -10.00
+
+
+def test_confirm_non_brl_different_account_currency_requires_valor_convertido(client, db_session, user_a):
+    _seed_moeda(db_session, "USD")
+    brl = _seed_moeda(db_session, "BRL", nome="Real", simbolo="R$", cotacao="1.00")
+    _, token = make_device(db_session, user_a.usuario_id)
+    ingest(client, token, [make_item(dedup_hash="b9" * 32, kind="debit", amount=10.00, currency="USD")])
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == "b9" * 32).first()
+    conta = ContaBancaria(nome_conta="Conta BRL", tipo_conta=1, conta_moeda=brl.idcontas_moedas)
+    cat = Categoria(categorias_nome="Cat BRL")
+    db_session.add_all([conta, cat])
+    db_session.commit()
+    db_session.refresh(conta)
+    db_session.refresh(cat)
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    # sem valor_convertido => 422
+    r = client.post(f"/pending/{p.id}/confirm", data={"conta": conta.conta_id, "categoria": cat.categorias_id, "csrftoken": csrf}, headers={"Accept": "application/json"})
+    assert r.status_code == 422
+    db_session.expire_all()
+    p2 = db_session.query(PendingTransaction).filter(PendingTransaction.id == p.id).first()
+    assert p2.status == "pending"
+
+    # com valor_convertido => 200 e usa valor convertido
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(f"/pending/{p.id}/confirm", data={"conta": conta.conta_id, "categoria": cat.categorias_id, "valor_convertido": "52,50", "cotacao": "5,25", "csrftoken": csrf}, headers={"Accept": "application/json"})
+    assert r.status_code == 200
+    db_session.expire_all()
+    op = db_session.query(Operacao).filter(Operacao.operacoes_id == p2.confirmed_transaction_id).first()
+    assert float(op.operacoes_valor) == -52.50
+
+
+def test_confirm_non_brl_unsupported_returns_422(client, db_session, user_a):
+    # cria pending diretamente com currency não suportada (simula estado legado/inconsistente)
+    dev, _ = make_device(db_session, user_a.usuario_id)
+    p = PendingTransaction(owner_id=user_a.usuario_id, device_id=dev.id, dedup_hash="ba" * 32, source_package="pkg", kind="debit", amount=Decimal("10.00"), currency="ZZZ", merchant="M", occurred_at=datetime.now(), status="pending", created_at=datetime.now())
+    db_session.add(p)
+    db_session.commit()
+    db_session.refresh(p)
+    conta, cat = _seed_conta_categoria(db_session)
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(f"/pending/{p.id}/confirm", data={"conta": conta.conta_id, "categoria": cat.categorias_id, "csrftoken": csrf}, headers={"Accept": "application/json"})
+    assert r.status_code == 422
+    assert "ZZZ" in str(r.json().get("detail", ""))

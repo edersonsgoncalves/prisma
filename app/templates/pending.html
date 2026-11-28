@@ -39,7 +39,7 @@
             {% elif p.kind == 'credit' %}<span class="badge badge-success">crédito</span>
             {% else %}<span class="badge badge-muted">unknown</span>{% endif %}
           </td>
-          <td>{{ '%.2f'|format(p.amount)|replace('.', ',') }}</td>
+          <td>{{ '%.2f'|format(p.amount)|replace('.', ',') }} <span class="text-muted" style="font-size:11px;">{{ p.currency or 'BRL' }}</span></td>
           <td>{{ p.merchant or '-' }}</td>
           <td><span class="badge badge-outline">{{ p.status }}</span></td>
           <td>
@@ -87,6 +87,16 @@
                 <label class="form-label" style="font-size:11px;">Data</label>
                 <input name="data" type="date" class="form-control" value="{{ p.occurred_at.strftime('%Y-%m-%d') if p.occurred_at else '' }}">
               </div>
+              {% if p.currency and p.currency != 'BRL' %}
+              <div>
+                <label class="form-label" style="font-size:11px;">Cotação</label>
+                <input name="cotacao" class="form-control" style="width:90px;" placeholder="ex: 5,25">
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Valor convertido (BRL/conta)</label>
+                <input name="valor_convertido" class="form-control" style="width:120px;" placeholder="ex: 52,50">
+              </div>
+              {% endif %}
               <button type="submit" class="btn btn-sm btn-primary pending-confirm" {% if p.kind == 'unknown' %}disabled{% endif %}>Confirmar</button>
             </form>
             <form method="post" action="/pending/{{ p.id }}/discard" style="margin:0;">

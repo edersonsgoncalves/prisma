@@ -24,12 +24,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import IngestDevice, PendingTransaction
+from app.models import ContasMoeda, IngestDevice, PendingTransaction
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 logger = logging.getLogger(__name__)
 
 DEDUP_RE = re.compile(r"^[0-9a-f]{64}$")
+CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 ALLOWED_KINDS = {"debit", "credit", "unknown"}
 MAX_ITEMS = 100
 MAX_AMOUNT = Decimal("10000000")
@@ -58,6 +59,7 @@ class IngestItem(BaseModel):
     source_package: str
     kind: str
     amount: Decimal
+    currency: str = "BRL"
     merchant: Optional[str] = None
     occurred_at: datetime
 
@@ -73,6 +75,13 @@ class IngestItem(BaseModel):
     def _kind(cls, v: str) -> str:
         if v not in ALLOWED_KINDS:
             raise ValueError("kind inválido")
+        return v
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, v: str) -> str:
+        if not isinstance(v, str) or not CURRENCY_RE.match(v):
+            raise ValueError("currency inválida: use código ISO 4217 com 3 letras maiúsculas (ex: BRL)")
         return v
 
     @field_validator("amount")
@@ -269,6 +278,21 @@ async def ingest_notifications(
     except ValidationError as e:
         return JSONResponse(status_code=422, content={"detail": json.loads(e.json())})
 
+    # Validação de moeda: BRL sempre suportada; demais devem existir em contas_moedas.
+    currencies = {item.currency for item in payload.items}
+    non_brl = currencies - {"BRL"}
+    if non_brl:
+        supported = {
+            (r[0] or "").upper()
+            for r in db.query(ContasMoeda.contas_moedas_abrev).filter(ContasMoeda.contas_moedas_abrev.isnot(None)).all()
+        }
+        unsupported = sorted(c for c in non_brl if c not in supported)
+        if unsupported:
+            return JSONResponse(
+                status_code=422,
+                content={"detail": f"Moeda não suportada: {', '.join(unsupported)}. Use BRL ou uma moeda cadastrada em contas_moedas."},
+            )
+
     device.last_seen_at = datetime.now()
     db.add(device)
 
@@ -282,6 +306,7 @@ async def ingest_notifications(
             source_package=item.source_package,
             kind=item.kind,
             amount=item.amount,
+            currency=item.currency,
             merchant=item.merchant,
             occurred_at=item.occurred_at,
             status="pending",

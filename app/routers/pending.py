@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import require_login
 from app.database import get_db
-from app.models import Categoria, ContaBancaria, Operacao, PendingTransaction
+from app.models import Categoria, ContaBancaria, ContasMoeda, Operacao, PendingTransaction
 from app.routers.lancamentos_utils import get_or_create_fatura, recalcular_total_fatura
 from app.templates import templates
 
@@ -37,6 +37,7 @@ def _serialize_pending(p: PendingTransaction) -> dict:
         "source_package": p.source_package,
         "kind": p.kind,
         "amount": str(p.amount),
+        "currency": getattr(p, "currency", None) or "BRL",
         "merchant": p.merchant,
         "occurred_at": p.occurred_at.isoformat() if p.occurred_at else None,
         "status": p.status,
@@ -125,6 +126,8 @@ async def confirmar_pendente(
     valor: Optional[str] = Form(default=None),
     data: Optional[str] = Form(default=None),
     tipo: Optional[str] = Form(default=None),
+    cotacao: Optional[str] = Form(default=None),
+    valor_convertido: Optional[str] = Form(default=None),
     sessao=Depends(require_login),
     db: Session = Depends(get_db),
 ):
@@ -172,6 +175,42 @@ async def confirmar_pendente(
         dt = _parse_date(data) if data and str(data).strip() else _occurred_at_to_local_date(p.occurred_at)
     except Exception:
         return JSONResponse({"detail": "Data inválida"}, status_code=422)
+
+    # Moeda: BRL direto; não-BRL suportada segue fluxo multi-moeda do manual (cotação/valor convertido, se aplicável).
+    pending_currency = (getattr(p, "currency", None) or "BRL").upper()
+    conta_currency = "BRL"
+    if getattr(conta_obj, "conta_moeda", None):
+        moeda_obj = db.query(ContasMoeda).filter(ContasMoeda.idcontas_moedas == conta_obj.conta_moeda).first()
+        if moeda_obj and moeda_obj.contas_moedas_abrev:
+            conta_currency = str(moeda_obj.contas_moedas_abrev).upper()
+
+    if pending_currency != "BRL":
+        moeda_supported = db.query(ContasMoeda.idcontas_moedas).filter(
+            ContasMoeda.contas_moedas_abrev == pending_currency
+        ).first()
+        if not moeda_supported:
+            return JSONResponse({"detail": f"Moeda não suportada: {pending_currency}"}, status_code=422)
+
+        if pending_currency != conta_currency:
+            # Fluxo multi-moeda: exige valor convertido (e aceita cotação opcional) quando aplicável.
+            if not valor_convertido or not str(valor_convertido).strip():
+                return JSONResponse(
+                    {"detail": f"Moeda {pending_currency} difere da moeda da conta ({conta_currency}). Informe valor_convertido (e cotação, se aplicável)."},
+                    status_code=422,
+                )
+            try:
+                amount = _parse_decimal_br(valor_convertido)
+            except Exception:
+                return JSONResponse({"detail": "Valor convertido inválido"}, status_code=422)
+            if amount <= 0:
+                return JSONResponse({"detail": "Valor convertido inválido"}, status_code=422)
+            if cotacao and str(cotacao).strip():
+                try:
+                    cot = _parse_decimal_br(cotacao)
+                    if cot <= 0:
+                        raise ValueError()
+                except Exception:
+                    return JSONResponse({"detail": "Cotação inválida"}, status_code=422)
 
     desc = (descricao or "").strip() if descricao is not None else ""
     if not desc:
