@@ -124,6 +124,7 @@ async def confirmar_pendente(
     descricao: Optional[str] = Form(default=None),
     valor: Optional[str] = Form(default=None),
     data: Optional[str] = Form(default=None),
+    tipo: Optional[str] = Form(default=None),
     sessao=Depends(require_login),
     db: Session = Depends(get_db),
 ):
@@ -176,13 +177,28 @@ async def confirmar_pendente(
     if not desc:
         desc = p.merchant or f"Notificação {p.source_package}"
 
-    # kind debit/credit -> convenção de sinal/tipo do lançamento existente
-    if p.kind == "credit":
-        tipo = 1  # Receita
+    # Mapeia tipo: unknown exige escolha explícita; debit/credit têm default editável
+    tipo_in = (str(tipo).strip().lower() if tipo is not None else "")
+    tipo_map = {
+        "1": 1, "receita": 1, "credito": 1, "crédito": 1, "c": 1,
+        "3": 3, "despesa": 3, "debito": 3, "débito": 3, "d": 3,
+    }
+    if p.kind == "unknown":
+        if not tipo_in or tipo_in not in tipo_map:
+            return JSONResponse({"detail": "Para itens 'unknown', informe o tipo: despesa ou receita."}, status_code=422)
+        tipo_op = tipo_map[tipo_in]
+    else:
+        if tipo_in:
+            if tipo_in not in tipo_map:
+                return JSONResponse({"detail": "Tipo inválido. Use despesa ou receita."}, status_code=422)
+            tipo_op = tipo_map[tipo_in]
+        else:
+            tipo_op = 1 if p.kind == "credit" else 3
+
+    if tipo_op == 1:
         valor_op = abs(amount)
     else:
-        # debit ou unknown: default despesa (decisão registrada na entrega)
-        tipo = 3  # Despesa
+        tipo_op = 3
         valor_op = -abs(amount)
 
     try:
@@ -196,7 +212,7 @@ async def confirmar_pendente(
             operacoes_descricao=desc[:255],
             operacoes_conta=conta,
             operacoes_valor=valor_op,
-            operacoes_tipo=tipo,
+            operacoes_tipo=tipo_op,
             operacoes_categoria=cat_id,
             operacoes_fatura=fat_id,
             operacoes_efetivado=0,

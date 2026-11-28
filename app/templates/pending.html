@@ -60,6 +60,22 @@
                 </select>
               </div>
               <div>
+                <label class="form-label" style="font-size:11px;">Tipo{% if p.kind == 'unknown' %} *{% endif %}</label>
+                <select name="tipo" class="form-control pending-tipo" style="min-width:120px;" {% if p.kind == 'unknown' %}required{% endif %} onchange="const b=this.form.querySelector('.pending-confirm'); if(b){b.disabled=(this.value==='');}">
+                  {% if p.kind == 'unknown' %}
+                  <option value="" selected>Selecione...</option>
+                  <option value="despesa">Despesa</option>
+                  <option value="receita">Receita</option>
+                  {% elif p.kind == 'credit' %}
+                  <option value="receita" selected>Receita</option>
+                  <option value="despesa">Despesa</option>
+                  {% else %}
+                  <option value="despesa" selected>Despesa</option>
+                  <option value="receita">Receita</option>
+                  {% endif %}
+                </select>
+              </div>
+              <div>
                 <label class="form-label" style="font-size:11px;">Descrição</label>
                 <input name="descricao" class="form-control" style="min-width:140px;" value="{{ p.merchant or '' }}">
               </div>
@@ -71,7 +87,7 @@
                 <label class="form-label" style="font-size:11px;">Data</label>
                 <input name="data" type="date" class="form-control" value="{{ p.occurred_at.strftime('%Y-%m-%d') if p.occurred_at else '' }}">
               </div>
-              <button type="submit" class="btn btn-sm btn-primary">Confirmar</button>
+              <button type="submit" class="btn btn-sm btn-primary pending-confirm" {% if p.kind == 'unknown' %}disabled{% endif %}>Confirmar</button>
             </form>
             <form method="post" action="/pending/{{ p.id }}/discard" style="margin:0;">
               <input type="hidden" name="csrftoken" value="{{ request.state.csrf_token or '' }}">

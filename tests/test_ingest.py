@@ -272,3 +272,68 @@ def test_confirm_naive_occurred_at_keeps_current_behavior(client, db_session, us
     op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
     # comportamento atual: data extraída do valor naive como estava
     assert op.operacoes_data_lancamento.isoformat() == "2026-11-28"
+
+
+def test_confirm_unknown_without_tipo_returns_422(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = ingest(client, token, [make_item(dedup_hash="c" * 64, kind="unknown", amount=10.0)])
+    assert r.status_code == 200
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == "c" * 64).first()
+    conta, cat = _seed_conta_categoria(db_session)
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(
+        f"/pending/{p.id}/confirm",
+        data={"conta": conta.conta_id, "categoria": cat.categorias_id, "csrftoken": csrf},
+        headers={"Accept": "application/json"},
+    )
+    assert r.status_code == 422
+    db_session.expire_all()
+    p2 = db_session.query(PendingTransaction).filter(PendingTransaction.id == p.id).first()
+    assert p2.status == "pending"
+    assert p2.confirmed_transaction_id is None
+    assert db_session.query(Operacao).count() == 0
+
+
+@pytest.mark.parametrize("tipo_in,expected_tipo,expected_valor", [
+    ("despesa", 3, -15.00),
+    ("receita", 1, 15.00),
+])
+def test_confirm_unknown_with_tipo_creates_correct_operacao(client, db_session, user_a, tipo_in, expected_tipo, expected_valor):
+    _, token = make_device(db_session, user_a.usuario_id)
+    dh = hashlib.sha256(f"unk-{tipo_in}".encode()).hexdigest()
+    r = ingest(client, token, [make_item(dedup_hash=dh, kind="unknown", amount=15.0)])
+    assert r.status_code == 200
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == dh).first()
+    conta, cat = _seed_conta_categoria(db_session)
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(
+        f"/pending/{p.id}/confirm",
+        data={"conta": conta.conta_id, "categoria": cat.categorias_id, "tipo": tipo_in, "csrftoken": csrf},
+        headers={"Accept": "application/json"},
+    )
+    assert r.status_code == 200
+    db_session.expire_all()
+    op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
+    assert op.operacoes_tipo == expected_tipo
+    assert float(op.operacoes_valor) == expected_valor
+
+
+def test_confirm_debit_credit_unchanged(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    dh_d = "d" * 64
+    dh_c = "e" * 64
+    ingest(client, token, [make_item(dedup_hash=dh_d, kind="debit", amount=20.0)])
+    ingest(client, token, [make_item(dedup_hash=dh_c, kind="credit", amount=30.0)])
+    conta, cat = _seed_conta_categoria(db_session)
+    login_client(client, "usera")
+    for dh, exp_tipo, exp_val in [(dh_d, 3, -20.0), (dh_c, 1, 30.0)]:
+        p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == dh).first()
+        csrf = client.cookies.get("csrftoken")
+        r = client.post(f"/pending/{p.id}/confirm", data={"conta": conta.conta_id, "categoria": cat.categorias_id, "csrftoken": csrf}, headers={"Accept": "application/json"})
+        assert r.status_code == 200
+        db_session.expire_all()
+        op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
+        assert op.operacoes_tipo == exp_tipo
+        assert float(op.operacoes_valor) == exp_val
