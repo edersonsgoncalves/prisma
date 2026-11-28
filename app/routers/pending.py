@@ -226,17 +226,7 @@ async def confirmar_pendente(
         db.add(p)
 
         if fat_id:
-            from sqlalchemy import func
-            from app.models import FaturaCartao
-            total = db.query(func.sum(Operacao.operacoes_valor)).filter(
-                Operacao.operacoes_fatura == fat_id,
-                Operacao.operacoes_tipo != 0,
-                Operacao.operacoes_validacao == 1,
-            ).scalar() or Decimal("0.00")
-            fat_obj = db.query(FaturaCartao).filter(FaturaCartao.fatura_id == fat_id).first()
-            if fat_obj:
-                fat_obj.valor_total = total
-                db.add(fat_obj)
+            recalcular_total_fatura(db, fat_id, commit=False)
 
         db.commit()
     except Exception:

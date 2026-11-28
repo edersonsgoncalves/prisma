@@ -337,3 +337,52 @@ def test_confirm_debit_credit_unchanged(client, db_session, user_a):
         op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
         assert op.operacoes_tipo == exp_tipo
         assert float(op.operacoes_valor) == exp_val
+
+
+def test_confirm_card_pending_matches_manual_fatura_total(client, db_session, user_a):
+    # cartão
+    cartao = ContaBancaria(nome_conta="Cartão Teste", tipo_conta=4, contas_cartao_fechamento=25, contas_prev_debito=5)
+    db_session.add(cartao)
+    db_session.commit()
+    db_session.refresh(cartao)
+
+    # fluxo manual: cria operação no cartão pelo endpoint existente
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post("/lancamentos/inserir", data={
+        "descricao": "Compra manual",
+        "conta": str(cartao.conta_id),
+        "valor": "100,00",
+        "tipo": "3",
+        "data": "2026-11-10",
+        "categoria": "-1",
+        "efetivado": "0",
+        "csrftoken": csrf,
+    }, follow_redirects=False)
+    assert r.status_code in (200, 302, 303)
+
+    db_session.expire_all()
+    from app.models import FaturaCartao
+    f_manual = db_session.query(FaturaCartao).filter(FaturaCartao.conta_id == cartao.conta_id).first()
+    assert f_manual is not None
+    total_manual = float(f_manual.valor_total or 0)
+
+    # fluxo pending: mesmo cartão, mesmo valor/data, via confirm
+    _, token = make_device(db_session, user_a.usuario_id)
+    dh = "f" * 64
+    ingest(client, token, [make_item(dedup_hash=dh, kind="debit", amount=100.00, occurred_at="2026-11-10T12:00:00Z")])
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == dh).first()
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(f"/pending/{p.id}/confirm", data={
+        "conta": cartao.conta_id,
+        "valor": "100,00",
+        "data": "2026-11-10",
+        "csrftoken": csrf,
+    }, headers={"Accept": "application/json"})
+    assert r.status_code == 200
+
+    db_session.expire_all()
+    f_after = db_session.query(FaturaCartao).filter(FaturaCartao.conta_id == cartao.conta_id).first()
+    assert f_after is not None
+    # mesma fatura, total deve ser manual + 100 (duas operações equivalentes)
+    assert float(f_after.valor_total or 0) == total_manual + (-100.00)
