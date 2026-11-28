@@ -9,6 +9,16 @@ from app.models import IngestDevice, PendingTransaction, Operacao, ContaBancaria
 from tests.conftest import login_client
 
 
+@pytest.fixture(autouse=True)
+def _reset_ingest_limits():
+    import app.routers.ingest as ingest_mod
+    ingest_mod._rate_hits.clear()
+    ingest_mod._auth_fail_hits.clear()
+    yield
+    ingest_mod._rate_hits.clear()
+    ingest_mod._auth_fail_hits.clear()
+
+
 def make_device(db_session, owner_id, name="celular", revoked=0):
     token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -386,3 +396,42 @@ def test_confirm_card_pending_matches_manual_fatura_total(client, db_session, us
     assert f_after is not None
     # mesma fatura, total deve ser manual + 100 (duas operações equivalentes)
     assert float(f_after.valor_total or 0) == total_manual + (-100.00)
+
+
+def test_device_token_cannot_access_ingest_devices(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = client.get("/ingest/devices", headers={"Authorization": f"Bearer {token}"}, follow_redirects=False)
+    assert r.status_code in (303, 401, 403)
+
+
+def test_csrf_exempt_only_exact_ingest_route(client, db_session, user_a):
+    # /ingest/notifications sem CSRF mas com Bearer válido => 200
+    _, token = make_device(db_session, user_a.usuario_id)
+    r = ingest(client, token, [make_item(dedup_hash="9" * 64)])
+    assert r.status_code == 200
+
+    # outra rota POST autenticada sem csrftoken => 403
+    login_client(client, "usera")
+    # remove csrftoken do form propositalmente
+    r = client.post("/ingest/devices/999/revoke", data={}, follow_redirects=False)
+    assert r.status_code == 403
+
+
+def test_ingest_body_too_large_returns_413(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    big = "x" * (70 * 1024)
+    r = client.post(
+        "/ingest/notifications",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        content='{"items":[],"pad":"' + big + '"}',
+    )
+    assert r.status_code == 413
+
+
+def test_ingest_auth_fail_limit_returns_429(client, db_session, user_a):
+    make_device(db_session, user_a.usuario_id)
+    for _ in range(10):
+        r = client.post("/ingest/notifications", headers={"Authorization": "Bearer invalid"}, json={"items": [make_item()]})
+        assert r.status_code == 401
+    r = client.post("/ingest/notifications", headers={"Authorization": "Bearer invalid"}, json={"items": [make_item()]})
+    assert r.status_code == 429

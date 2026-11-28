@@ -14,9 +14,12 @@ from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 
+import json
+import os
+
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,12 +35,20 @@ MAX_ITEMS = 100
 MAX_AMOUNT = Decimal("10000000")
 AMOUNT_Q = Decimal("0.01")
 
-# Rate limit simples em memória por dispositivo (documentado em entrega):
+# Rate limit simples em memória por dispositivo (documentado em entrega/docs):
 # 60 requisições por janela de 60 segundos por device_id.
 _RATE_LIMIT_WINDOW_SEC = 60
 _RATE_LIMIT_MAX_REQ = 60
 _rate_lock = threading.Lock()
 _rate_hits: dict[int, deque[float]] = defaultdict(deque)
+
+# Limite de falhas de autenticação por IP: 10 falhas / 5 min => 429.
+_AUTH_FAIL_WINDOW_SEC = 300
+_AUTH_FAIL_MAX = 10
+_auth_fail_lock = threading.Lock()
+_auth_fail_hits: dict[str, deque[float]] = defaultdict(deque)
+
+MAX_BODY_BYTES = 64 * 1024
 
 
 class IngestItem(BaseModel):
@@ -144,6 +155,58 @@ def _check_rate_limit(device_id: int) -> bool:
         return True
 
 
+def _client_ip(request: Request) -> str:
+    # Sem padrão existente no projeto: confia em X-Forwarded-For apenas quando TRUST_PROXY_HEADERS=true.
+    trust_proxy = (os.getenv("TRUST_PROXY_HEADERS", "").lower() in {"1", "true", "yes", "on"})
+    if trust_proxy:
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if xff:
+            return xff
+    return (request.client.host if request.client else "unknown")
+
+
+def _check_auth_fail_limit(ip: str) -> bool:
+    now = time.monotonic()
+    cutoff = now - _AUTH_FAIL_WINDOW_SEC
+    with _auth_fail_lock:
+        dq = _auth_fail_hits[ip]
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        return len(dq) < _AUTH_FAIL_MAX
+
+
+def _register_auth_fail(ip: str) -> None:
+    now = time.monotonic()
+    cutoff = now - _AUTH_FAIL_WINDOW_SEC
+    with _auth_fail_lock:
+        dq = _auth_fail_hits[ip]
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        dq.append(now)
+
+
+async def _read_body_limited(request: Request, max_bytes: int = MAX_BODY_BYTES) -> bytes:
+    cl = request.headers.get("content-length")
+    if cl:
+        try:
+            if int(cl) > max_bytes:
+                raise ValueError("too_large")
+        except ValueError:
+            # int parse fail or too large
+            if str(cl).isdigit() and int(cl) > max_bytes:
+                raise ValueError("too_large")
+            if not str(cl).isdigit():
+                pass
+            else:
+                raise
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > max_bytes:
+            raise ValueError("too_large")
+    return bytes(body)
+
+
 def _unauthorized() -> JSONResponse:
     return JSONResponse(status_code=401, content={"detail": "Não autorizado"})
 
@@ -152,16 +215,30 @@ def _rate_limited() -> JSONResponse:
     return JSONResponse(status_code=429, content={"detail": "Rate limit excedido"})
 
 
+def _too_large() -> JSONResponse:
+    return JSONResponse(status_code=413, content={"detail": "Payload muito grande"})
+
+
 @router.post("/notifications")
 async def ingest_notifications(
-    payload: IngestPayload,
     request: Request,
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
     # Esta rota NÃO usa sessão de usuário; apenas Bearer de dispositivo.
+    ip = _client_ip(request)
+    if not _check_auth_fail_limit(ip):
+        return _rate_limited()
+
+    # Limite de corpo (64KB) na aplicação
+    try:
+        raw_body = await _read_body_limited(request, MAX_BODY_BYTES)
+    except ValueError:
+        return _too_large()
+
     token = _extract_bearer(authorization)
     if not token:
+        _register_auth_fail(ip)
         return _unauthorized()
 
     token_hash = _hash_token(token)
@@ -171,14 +248,26 @@ async def ingest_notifications(
         .first()
     )
     if not device:
+        _register_auth_fail(ip)
         return _unauthorized()
 
     # comparação em tempo constante sobre o hash encontrado (defesa em profundidade)
     if not hmac.compare_digest(device.token_hash, token_hash):
+        _register_auth_fail(ip)
         return _unauthorized()
 
     if not _check_rate_limit(device.id):
         return _rate_limited()
+
+    try:
+        payload_obj = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        return JSONResponse(status_code=422, content={"detail": "JSON inválido"})
+
+    try:
+        payload = IngestPayload.model_validate(payload_obj)
+    except ValidationError as e:
+        return JSONResponse(status_code=422, content={"detail": json.loads(e.json())})
 
     device.last_seen_at = datetime.now()
     db.add(device)
