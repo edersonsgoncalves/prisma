@@ -1,0 +1,218 @@
+"""Ingestão de notificações financeiras de dispositivos (API Bearer por dispositivo)."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import re
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import IngestDevice, PendingTransaction
+
+router = APIRouter(prefix="/ingest", tags=["ingest"])
+logger = logging.getLogger(__name__)
+
+DEDUP_RE = re.compile(r"^[0-9a-f]{64}$")
+ALLOWED_KINDS = {"debit", "credit", "unknown"}
+MAX_ITEMS = 100
+MAX_AMOUNT = Decimal("10000000")
+AMOUNT_Q = Decimal("0.01")
+
+# Rate limit simples em memória por dispositivo (documentado em entrega):
+# 60 requisições por janela de 60 segundos por device_id.
+_RATE_LIMIT_WINDOW_SEC = 60
+_RATE_LIMIT_MAX_REQ = 60
+_rate_lock = threading.Lock()
+_rate_hits: dict[int, deque[float]] = defaultdict(deque)
+
+
+class IngestItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dedup_hash: str
+    source_package: str
+    kind: str
+    amount: Decimal
+    merchant: Optional[str] = None
+    occurred_at: datetime
+
+    @field_validator("dedup_hash")
+    @classmethod
+    def _dedup_hash(cls, v: str) -> str:
+        if not isinstance(v, str) or not DEDUP_RE.match(v):
+            raise ValueError("dedup_hash inválido")
+        return v
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, v: str) -> str:
+        if v not in ALLOWED_KINDS:
+            raise ValueError("kind inválido")
+        return v
+
+    @field_validator("amount")
+    @classmethod
+    def _amount(cls, v: Decimal) -> Decimal:
+        try:
+            d = Decimal(str(v))
+        except (InvalidOperation, ValueError, TypeError):
+            raise ValueError("amount inválido")
+        if d != d.quantize(AMOUNT_Q):
+            # rejeita mais de 2 casas decimais
+            raise ValueError("amount deve ter no máximo 2 casas decimais")
+        if d <= 0 or d >= MAX_AMOUNT:
+            raise ValueError("amount fora da faixa permitida")
+        return d.quantize(AMOUNT_Q)
+
+    @field_validator("merchant")
+    @classmethod
+    def _merchant(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        if len(v) > 120:
+            raise ValueError("merchant muito longo")
+        return v
+
+    @field_validator("source_package")
+    @classmethod
+    def _source_package(cls, v: str) -> str:
+        if not isinstance(v, str) or not v or len(v) > 100:
+            raise ValueError("source_package inválido")
+        return v
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _occurred_at(cls, v: datetime) -> datetime:
+        if not isinstance(v, datetime):
+            raise ValueError("occurred_at inválido")
+        now_utc = datetime.now(timezone.utc)
+        dt = v
+        if dt.tzinfo is not None:
+            dt_utc = dt.astimezone(timezone.utc)
+        else:
+            # assume naive como UTC para validação de "futuro" de forma conservadora
+            dt_utc = dt.replace(tzinfo=timezone.utc)
+        if dt_utc > now_utc + timedelta(hours=24):
+            raise ValueError("occurred_at no futuro")
+        # normaliza para padrão do projeto (naive datetime). Se tz-aware, converte para UTC e remove tzinfo.
+        if v.tzinfo is not None:
+            return v.astimezone(timezone.utc).replace(tzinfo=None)
+        return v
+
+
+class IngestPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[IngestItem] = Field(..., min_length=1, max_length=MAX_ITEMS)
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
+    if not authorization:
+        return None
+    parts = authorization.split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        return None
+    return parts[1].strip()
+
+
+def _check_rate_limit(device_id: int) -> bool:
+    now = time.monotonic()
+    cutoff = now - _RATE_LIMIT_WINDOW_SEC
+    with _rate_lock:
+        dq = _rate_hits[device_id]
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        if len(dq) >= _RATE_LIMIT_MAX_REQ:
+            return False
+        dq.append(now)
+        return True
+
+
+def _unauthorized() -> JSONResponse:
+    return JSONResponse(status_code=401, content={"detail": "Não autorizado"})
+
+
+def _rate_limited() -> JSONResponse:
+    return JSONResponse(status_code=429, content={"detail": "Rate limit excedido"})
+
+
+@router.post("/notifications")
+async def ingest_notifications(
+    payload: IngestPayload,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    # Esta rota NÃO usa sessão de usuário; apenas Bearer de dispositivo.
+    token = _extract_bearer(authorization)
+    if not token:
+        return _unauthorized()
+
+    token_hash = _hash_token(token)
+    device = (
+        db.query(IngestDevice)
+        .filter(IngestDevice.token_hash == token_hash, IngestDevice.revoked == 0)
+        .first()
+    )
+    if not device:
+        return _unauthorized()
+
+    # comparação em tempo constante sobre o hash encontrado (defesa em profundidade)
+    if not hmac.compare_digest(device.token_hash, token_hash):
+        return _unauthorized()
+
+    if not _check_rate_limit(device.id):
+        return _rate_limited()
+
+    device.last_seen_at = datetime.now()
+    db.add(device)
+
+    inserted = 0
+    duplicates = 0
+    for item in payload.items:
+        row = PendingTransaction(
+            owner_id=device.owner_id,
+            device_id=device.id,
+            dedup_hash=item.dedup_hash,
+            source_package=item.source_package,
+            kind=item.kind,
+            amount=item.amount,
+            merchant=item.merchant,
+            occurred_at=item.occurred_at,
+            status="pending",
+        )
+        try:
+            with db.begin_nested():
+                db.add(row)
+                db.flush()
+            inserted += 1
+        except IntegrityError:
+            # duplicata por (device_id, dedup_hash) ou corrida
+            duplicates += 1
+
+    db.commit()
+    logger.info(
+        "ingest_notifications device_id=%s received=%s inserted=%s duplicates=%s",
+        device.id,
+        len(payload.items),
+        inserted,
+        duplicates,
+    )
+    return {"received": len(payload.items), "inserted": inserted, "duplicates": duplicates}
