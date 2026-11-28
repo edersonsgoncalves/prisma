@@ -28,6 +28,7 @@ fix_*.py
 # Dados e Backups
 mysql_revert/
 *.sql
+*.sql.gz
 
 # Docker
 .docker/
