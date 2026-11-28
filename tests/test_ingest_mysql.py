@@ -8,82 +8,75 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 pytestmark = pytest.mark.mysql
 
 
-def _load_env():
-    env = {}
-    p = Path(__file__).resolve().parent.parent / ".env"
-    if p.exists():
-        for line in p.read_text().splitlines():
-            if "=" in line and not line.strip().startswith("#"):
-                k, v = line.split("=", 1)
-                env[k.strip()] = v.strip()
-    return env
+def _get_test_database_url() -> str:
+    url = os.getenv("TEST_DATABASE_URL", "").strip()
+    if not url:
+        pytest.skip("TEST_DATABASE_URL não definida; suíte mysql pulada")
+    return url
+
+
+def _assert_safe_test_url(url: str):
+    u = make_url(url)
+    db_name = (u.database or "")
+    port = int(u.port or 3306)
+    allowed_port = int(os.getenv("TEST_MYSQL_DEV_PORT", "3307"))
+    if not db_name.endswith("_test"):
+        raise AssertionError(f"Banco de teste inválido: deve terminar em _test (recebido: {db_name!r})")
+    if port != allowed_port:
+        raise AssertionError(f"Porta inválida para banco de teste: esperada {allowed_port}, recebida {port}")
+    return u
 
 
 @pytest.fixture(scope="session")
 def mysql_test_db():
-    env = _load_env()
-    host = env.get("DB_HOST", "localhost")
-    port = int(env.get("DB_PORT", "3306"))
-    user = env.get("DB_USER", "")
-    pwd = env.get("DB_PASS", "")
-    base_db = env.get("DB_NAME", "prisma")
-    test_db = f"{base_db}_test"
-    if not test_db.endswith("_test"):
-        pytest.fail("Nome do banco de teste deve terminar em _test")
+    url = _get_test_database_url()
+    u = _assert_safe_test_url(url)
 
+    # Conecta apenas ao banco de teste já provisionado no dev. Não cria DB.
     try:
-        import pymysql  # noqa: F401
-        admin_url = f"mysql+pymysql://{user}:{pwd}@{host}:{port}/?charset=utf8mb4"
-        admin_engine = create_engine(admin_url, poolclass=NullPool, connect_args={"connect_timeout": 2})
-        with admin_engine.connect() as conn:
-            conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{test_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
-            conn.commit()
-        admin_engine.dispose()
+        engine = create_engine(u, poolclass=NullPool, connect_args={"connect_timeout": 3})
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
     except Exception as e:
         pytest.skip(f"MySQL de teste indisponível: {type(e).__name__}")
 
-    db_url = f"mysql+pymysql://{user}:{pwd}@{host}:{port}/{test_db}?charset=utf8mb4"
-    engine = create_engine(db_url, poolclass=NullPool)
-    yield {"engine": engine, "db_name": test_db, "db_url": db_url}
+    yield {"engine": engine, "db_name": u.database, "port": int(u.port or 3306), "url": u}
     engine.dispose()
 
 
 @pytest.fixture()
 def mysql_session(mysql_test_db):
     engine = mysql_test_db["engine"]
-    # limpa tabelas relevantes
+    db_name = mysql_test_db["db_name"]
+    port = mysql_test_db["port"]
+    allowed_port = int(os.getenv("TEST_MYSQL_DEV_PORT", "3307"))
+    assert db_name.endswith("_test")
+    assert port == allowed_port
+
+    # limpa tabelas relevantes apenas no banco de teste
     with engine.connect() as conn:
         conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
         for t in ["pending_transactions", "ingest_devices", "operacoes", "faturas_cartoes", "contas_bancarias", "categorias", "usuarios"]:
-            try:
-                conn.execute(text(f"DROP TABLE IF EXISTS `{t}`"))
-            except Exception:
-                pass
+            conn.execute(text(f"DROP TABLE IF EXISTS `{t}`"))
         conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
         conn.commit()
 
-    # cria tabelas mínimas necessárias via modelos
-    import app.database as database
-    old_engine, old_session = database.engine, database.SessionLocal
-    database.engine = engine
-    database.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    # cria tabelas mínimas necessárias via modelos, vinculadas ao engine de teste
+    from app.database import Base
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = Session()
     try:
-        from app.database import Base
-        # cria todas as tabelas do Base para garantir FKs
-        Base.metadata.create_all(bind=engine)
-        Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-        db = Session()
         yield db
-        db.close()
     finally:
-        database.engine = old_engine
-        database.SessionLocal = old_session
+        db.close()
 
 
 def _seed_user(db):
@@ -94,7 +87,12 @@ def _seed_user(db):
 
 
 def _seed_conta_cat(db):
-    from app.models import ContaBancaria, Categoria
+    from app.models import ContaBancaria, Categoria, TipoOperacao
+    # garante tipos de operação necessários
+    for tid, nome in [(1, "Receita"), (2, "Investimento"), (3, "Despesa"), (4, "Transferência")]:
+        if not db.query(TipoOperacao).filter(TipoOperacao.tipo_operacao_id == tid).first():
+            db.add(TipoOperacao(tipo_operacao_id=tid, tipo_operacao_nome=nome))
+    db.commit()
     c = ContaBancaria(nome_conta="Conta", tipo_conta=1)
     cat = Categoria(categorias_nome="Cat")
     db.add_all([c, cat]); db.commit(); db.refresh(c); db.refresh(cat)
@@ -102,15 +100,32 @@ def _seed_conta_cat(db):
 
 
 def test_migration_idempotent(mysql_test_db):
-    # roda script de migração 2x
     import subprocess, sys
+    from app.database import Base
+
+    u = mysql_test_db["url"]
+    engine = mysql_test_db["engine"]
+    assert str(u.database).endswith("_test")
+    assert int(u.port or 3306) == int(os.getenv("TEST_MYSQL_DEV_PORT", "3307"))
+
+    # Prepara pré-requisitos no banco de teste (nunca no banco padrão)
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    with engine.connect() as conn:
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for t in ["pending_transactions", "ingest_devices"]:
+            conn.execute(text(f"DROP TABLE IF EXISTS `{t}`"))
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+        conn.commit()
+
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
-    cmd = [sys.executable, "scripts/migrate_ingest_notificacoes.py"]
+    env["INGEST_MIGRATION_DATABASE_URL"] = u.render_as_string(hide_password=False)
+    cmd = [sys.executable, "scripts/migrate_ingest_notificacoes.py", "--database-url", env["INGEST_MIGRATION_DATABASE_URL"]]
     r1 = subprocess.run(cmd, cwd=Path(__file__).resolve().parent.parent, env=env, capture_output=True, text=True)
-    assert r1.returncode == 0, r1.stdout + r1.stderr
+    assert r1.returncode == 0, (r1.stdout or "") + "\n" + (r1.stderr or "")
     r2 = subprocess.run(cmd, cwd=Path(__file__).resolve().parent.parent, env=env, capture_output=True, text=True)
-    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert r2.returncode == 0, (r2.stdout or "") + "\n" + (r2.stderr or "")
 
 
 def test_unique_and_race(mysql_session):
@@ -121,11 +136,9 @@ def test_unique_and_race(mysql_session):
     dev = IngestDevice(owner_id=u.usuario_id, name="d", token_hash=hashlib.sha256(token.encode()).hexdigest(), revoked=0, created_at=datetime.now())
     db.add(dev); db.commit(); db.refresh(dev)
 
-    # primeiro insert
     p1 = PendingTransaction(owner_id=u.usuario_id, device_id=dev.id, dedup_hash="a"*64, source_package="pkg", kind="debit", amount=Decimal("10.00"), merchant="m", occurred_at=datetime.utcnow(), status="pending", created_at=datetime.now())
     db.add(p1); db.commit()
 
-    # reenvio mesmo dedup => unique constraint
     from sqlalchemy.exc import IntegrityError
     p2 = PendingTransaction(owner_id=u.usuario_id, device_id=dev.id, dedup_hash="a"*64, source_package="pkg", kind="debit", amount=Decimal("10.00"), merchant="m", occurred_at=datetime.utcnow(), status="pending", created_at=datetime.now())
     db.add(p2)
@@ -133,7 +146,6 @@ def test_unique_and_race(mysql_session):
         db.commit()
     db.rollback()
 
-    # corrida simulada com 2 sessões
     Session = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
     results = []
     def worker():
@@ -182,7 +194,6 @@ def test_confirm_atomic_rollback(mysql_session):
         p.status = "confirmed"; p.confirmed_transaction_id = op.operacoes_id
         db.add(p)
         raise RuntimeError("boom")
-        db.commit()
     except RuntimeError:
         db.rollback()
 

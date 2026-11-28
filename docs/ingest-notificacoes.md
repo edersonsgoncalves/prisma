@@ -17,18 +17,18 @@ docker compose exec app python scripts/create_ingest_device.py --owner-login SEU
 O token é exibido uma única vez.
 
 ## Testes MySQL (integração real)
-Os testes marcados com `mysql` rodam contra um banco de teste separado (`<DB_NAME>_test`) e são pulados automaticamente se o MySQL de teste não estiver disponível. **Nunca** usar banco de produção.
+Os testes marcados com `mysql` rodam **somente** com `TEST_DATABASE_URL` definida (nunca usam `.env` padrão do app). Sem a variável, a suíte é pulada. A fixture valida antes de qualquer DDL/DML: banco termina em `_test` e porta == `TEST_MYSQL_DEV_PORT` (default `3307`).
 
-Exemplo com docker compose:
+Exemplo (dev local, banco `prisma_test` no MySQL de dev 3307):
 ```bash
-docker compose up -d db
-# aguardar MySQL ficar pronto, depois:
-docker compose run --rm app pytest -m mysql tests/test_ingest_mysql.py -v
+TEST_DATABASE_URL="mysql+pymysql://USER:PASS@127.0.0.1:3307/prisma_test?charset=utf8mb4" \
+TEST_MYSQL_DEV_PORT=3307 \
+PYTHONPATH=. .venv-tools/bin/pytest -m mysql tests/test_ingest_mysql.py -v
 ```
 
 Para rodar toda a suíte exceto MySQL:
 ```bash
-pytest -m "not mysql" -v
+PYTHONPATH=. .venv-tools/bin/pytest -m "not mysql" -v
 ```
 
 ## Notas de segurança

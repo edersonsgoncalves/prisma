@@ -31,12 +31,12 @@ from app.main import app  # noqa: E402
 from app.models import Usuario  # noqa: E402
 from app.auth import hash_senha  # noqa: E402
 
-# SQLite: BigInteger PK autoincrement precisa ser tratado como INTEGER
+# SQLite: BigInteger PK autoincrement precisa ser tratado como INTEGER; MySQL mantém BIGINT
 from sqlalchemy import BigInteger, Integer  # noqa: E402
 for table in Base.metadata.tables.values():
     for col in table.columns:
         if col.primary_key and isinstance(col.type, BigInteger):
-            col.type = Integer()
+            col.type = BigInteger().with_variant(Integer, "sqlite")
             col.autoincrement = True
 
 
