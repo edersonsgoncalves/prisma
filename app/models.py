@@ -12,11 +12,13 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -322,3 +324,56 @@ class TipoConta(Base):
 
     idtipos_contas: Mapped[int] = mapped_column(Integer, primary_key=True)
     tipos_contas: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+
+
+# ──────────────────────────────────────────────
+# INGESTÃO DE NOTIFICAÇÕES (dispositivos / fila)
+# ──────────────────────────────────────────────
+class IngestDevice(Base):
+    __tablename__ = "ingest_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("usuarios.usuario_id"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    revoked: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    owner: Mapped["Usuario"] = relationship("Usuario")
+    pending_transactions: Mapped[List["PendingTransaction"]] = relationship(
+        back_populates="device"
+    )
+
+
+class PendingTransaction(Base):
+    __tablename__ = "pending_transactions"
+    __table_args__ = (
+        UniqueConstraint("device_id", "dedup_hash", name="uq_pending_device_dedup"),
+        Index("ix_pending_owner_status_occurred", "owner_id", "status", "occurred_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("usuarios.usuario_id"), nullable=False
+    )
+    device_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("ingest_devices.id"), nullable=False
+    )
+    dedup_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_package: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # debit | credit | unknown
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    merchant: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="pending")
+    confirmed_transaction_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("operacoes.operacoes_id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
+
+    owner: Mapped["Usuario"] = relationship("Usuario")
+    device: Mapped["IngestDevice"] = relationship(back_populates="pending_transactions")
+    confirmed_transaction: Mapped[Optional["Operacao"]] = relationship("Operacao")

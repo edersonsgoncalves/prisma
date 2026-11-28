@@ -68,7 +68,9 @@ def get_or_create_fatura(db: Session, cartao_id: int, data_original: date) -> in
     
     return nova_fatura.fatura_id
 
-def recalcular_total_fatura(db: Session, fatura_id: int):
+def recalcular_total_fatura(db: Session, fatura_id: int, commit: bool = True):
+    """Recalcula valor_total da fatura com base nas operações vinculadas.
+    commit=False permite reutilizar em fluxos que precisam de atomicidade em uma única transação."""
     fatura = db.query(FaturaCartao).filter(FaturaCartao.fatura_id == fatura_id).first()
     if not fatura:
         return
@@ -80,4 +82,7 @@ def recalcular_total_fatura(db: Session, fatura_id: int):
     ).scalar() or Decimal("0.00")
 
     fatura.valor_total = total
-    db.commit()
+    db.add(fatura)
+    if commit:
+        db.commit()
+    return total
