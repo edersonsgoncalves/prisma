@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block title %}Pendentes de Ingestão{% endblock %}
+{% block page_title %}Pendentes de Ingestão{% endblock %}
+
+{% block content %}
+<div class="card p-0 overflow-hidden">
+  <div class="p-4 border-b flex justify-between items-center" style="border-color:rgba(255,255,255,0.08); gap:12px; flex-wrap:wrap;">
+    <div>
+      <p class="text-muted" style="font-size:13px;">Notificações recebidas do celular aguardando revisão. Nada vira lançamento automaticamente.</p>
+    </div>
+    <div class="flex gap-2">
+      <a class="btn btn-sm {{ 'btn-primary' if status_filter == 'pending' else 'btn-ghost' }}" href="/pending?status=pending">Pendentes</a>
+      <a class="btn btn-sm {{ 'btn-primary' if status_filter == 'confirmed' else 'btn-ghost' }}" href="/pending?status=confirmed">Confirmados</a>
+      <a class="btn btn-sm {{ 'btn-primary' if status_filter == 'discarded' else 'btn-ghost' }}" href="/pending?status=discarded">Descartados</a>
+    </div>
+  </div>
+
+  <div class="table-wrapper">
+    <table>
+      <thead>
+        <tr>
+          <th>Quando</th>
+          <th>Origem</th>
+          <th>Tipo</th>
+          <th>Valor</th>
+          <th>Merchant</th>
+          <th>Status</th>
+          <th style="min-width:420px;">Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in items %}
+        <tr>
+          <td style="font-size:12px;">{{ p.occurred_at.strftime('%d/%m/%Y %H:%M') if p.occurred_at else '-' }}</td>
+          <td style="font-size:12px;" class="text-muted">{{ p.source_package }}</td>
+          <td>
+            {% if p.kind == 'debit' %}<span class="badge badge-danger">débito</span>
+            {% elif p.kind == 'credit' %}<span class="badge badge-success">crédito</span>
+            {% else %}<span class="badge badge-muted">unknown</span>{% endif %}
+          </td>
+          <td>{{ '%.2f'|format(p.amount)|replace('.', ',') }}</td>
+          <td>{{ p.merchant or '-' }}</td>
+          <td><span class="badge badge-outline">{{ p.status }}</span></td>
+          <td>
+            {% if p.status == 'pending' %}
+            <form method="post" action="/pending/{{ p.id }}/confirm" style="display:flex; gap:6px; flex-wrap:wrap; align-items:end; margin-bottom:6px;">
+              <input type="hidden" name="csrftoken" value="{{ request.state.csrf_token or '' }}">
+              <div>
+                <label class="form-label" style="font-size:11px;">Conta</label>
+                <select name="conta" class="form-control" style="min-width:140px;" required>
+                  {% for c in contas %}<option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>{% endfor %}
+                </select>
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Categoria</label>
+                <select name="categoria" class="form-control" style="min-width:140px;">
+                  <option value="-1">Sem categoria</option>
+                  {% for cat in categorias %}<option value="{{ cat.categorias_id }}">{{ cat.categorias_nome }}</option>{% endfor %}
+                </select>
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Descrição</label>
+                <input name="descricao" class="form-control" style="min-width:140px;" value="{{ p.merchant or '' }}">
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Valor</label>
+                <input name="valor" class="form-control" style="width:100px;" value="{{ '%.2f'|format(p.amount)|replace('.', ',') }}">
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Data</label>
+                <input name="data" type="date" class="form-control" value="{{ p.occurred_at.strftime('%Y-%m-%d') if p.occurred_at else '' }}">
+              </div>
+              <button type="submit" class="btn btn-sm btn-primary">Confirmar</button>
+            </form>
+            <form method="post" action="/pending/{{ p.id }}/discard" style="margin:0;">
+              <input type="hidden" name="csrftoken" value="{{ request.state.csrf_token or '' }}">
+              <button type="submit" class="btn btn-sm btn-ghost" onclick="return confirm('Descartar este item?')">Descartar</button>
+            </form>
+            {% elif p.status == 'confirmed' %}
+              <span class="text-muted" style="font-size:12px;">Lançamento #{{ p.confirmed_transaction_id }}</span>
+            {% else %}
+              <span class="text-muted" style="font-size:12px;">-</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center p-6 text-muted">Nenhum item.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="p-4 flex justify-between items-center" style="border-top:1px solid rgba(255,255,255,0.08);">
+    <div class="text-muted" style="font-size:12px;">Total: {{ total }}</div>
+    <div class="flex gap-2">
+      {% if page > 1 %}<a class="btn btn-sm btn-ghost" href="/pending?status={{ status_filter }}&page={{ page - 1 }}&per_page={{ per_page }}">Anterior</a>{% endif %}
+      {% if (page * per_page) < total %}<a class="btn btn-sm btn-ghost" href="/pending?status={{ status_filter }}&page={{ page + 1 }}&per_page={{ per_page }}">Próxima</a>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
