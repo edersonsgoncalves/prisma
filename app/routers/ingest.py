@@ -10,6 +10,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 
@@ -99,18 +100,16 @@ class IngestItem(BaseModel):
         if not isinstance(v, datetime):
             raise ValueError("occurred_at inválido")
         now_utc = datetime.now(timezone.utc)
-        dt = v
-        if dt.tzinfo is not None:
-            dt_utc = dt.astimezone(timezone.utc)
+        sp = ZoneInfo("America/Sao_Paulo")
+        if v.tzinfo is not None:
+            dt_utc = v.astimezone(timezone.utc)
         else:
-            # assume naive como UTC para validação de "futuro" de forma conservadora
-            dt_utc = dt.replace(tzinfo=timezone.utc)
+            # naive: mantém comportamento atual interpretando como horário local (SP) para persistência
+            dt_utc = v.replace(tzinfo=sp).astimezone(timezone.utc)
         if dt_utc > now_utc + timedelta(hours=24):
             raise ValueError("occurred_at no futuro")
-        # normaliza para padrão do projeto (naive datetime). Se tz-aware, converte para UTC e remove tzinfo.
-        if v.tzinfo is not None:
-            return v.astimezone(timezone.utc).replace(tzinfo=None)
-        return v
+        # Armazena sempre como UTC naive; confirm converte UTC->America/Sao_Paulo para data de lançamento.
+        return dt_utc.replace(tzinfo=None)
 
 
 class IngestPayload(BaseModel):

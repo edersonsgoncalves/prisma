@@ -1,7 +1,8 @@
 """Fila de transações pendentes de ingestão (rotas web autenticadas)."""
 from __future__ import annotations
 
-from datetime import datetime, date
+from datetime import datetime, date, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
@@ -103,6 +104,17 @@ def _parse_date(val: str) -> date:
     return date.fromisoformat(v)
 
 
+def _occurred_at_to_local_date(occurred_at: datetime) -> date:
+    """Converte occurred_at armazenado (UTC naive) para data local America/Sao_Paulo."""
+    if occurred_at is None:
+        return date.today()
+    sp = ZoneInfo("America/Sao_Paulo")
+    if occurred_at.tzinfo is None:
+        # armazenado como UTC naive; converte para SP antes de extrair data
+        return occurred_at.replace(tzinfo=timezone.utc).astimezone(sp).date()
+    return occurred_at.astimezone(sp).date()
+
+
 @router.post("/{pending_id}/confirm")
 async def confirmar_pendente(
     pending_id: int,
@@ -156,7 +168,7 @@ async def confirmar_pendente(
         return JSONResponse({"detail": "Valor inválido"}, status_code=422)
 
     try:
-        dt = _parse_date(data) if data and str(data).strip() else p.occurred_at.date()
+        dt = _parse_date(data) if data and str(data).strip() else _occurred_at_to_local_date(p.occurred_at)
     except Exception:
         return JSONResponse({"detail": "Data inválida"}, status_code=422)
 

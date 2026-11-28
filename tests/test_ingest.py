@@ -227,3 +227,48 @@ def test_confirm_discard_already_processed(client, db_session, user_a):
     csrf = client.cookies.get("csrftoken")
     r = client.post(f"/pending/{p2.id}/discard", data={"csrftoken": csrf}, headers={"Accept": "application/json"})
     assert r.status_code == 409
+
+
+def _confirm_pending(client, db_session, pending_id, conta_id, categoria_id=None):
+    csrf = client.cookies.get("csrftoken")
+    data = {"conta": conta_id, "csrftoken": csrf}
+    if categoria_id is not None:
+        data["categoria"] = categoria_id
+    return client.post(f"/pending/{pending_id}/confirm", data=data, headers={"Accept": "application/json"})
+
+
+@pytest.mark.parametrize("occurred_at,expected_date", [
+    ("2026-11-29T01:30:00Z", "2026-11-28"),
+    ("2026-11-28T12:00:00Z", "2026-11-28"),
+    ("2026-11-01T02:00:00Z", "2026-10-31"),  # virada de mês
+])
+def test_confirm_uses_sp_timezone_for_utc_occurred_at(client, db_session, user_a, occurred_at, expected_date):
+    _, token = make_device(db_session, user_a.usuario_id)
+    dh = hashlib.sha256(occurred_at.encode()).hexdigest()
+    r = ingest(client, token, [make_item(dedup_hash=dh, occurred_at=occurred_at)])
+    assert r.status_code == 200
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == dh).first()
+    conta, cat = _seed_conta_categoria(db_session)
+    login_client(client, "usera")
+    r = _confirm_pending(client, db_session, p.id, conta.conta_id, cat.categorias_id)
+    assert r.status_code == 200
+    db_session.expire_all()
+    op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
+    assert op.operacoes_data_lancamento.isoformat() == expected_date
+
+
+def test_confirm_naive_occurred_at_keeps_current_behavior(client, db_session, user_a):
+    _, token = make_device(db_session, user_a.usuario_id)
+    occurred_at = "2026-11-28T23:30:00"  # naive, sem tz
+    dh = hashlib.sha256(occurred_at.encode()).hexdigest()
+    r = ingest(client, token, [make_item(dedup_hash=dh, occurred_at=occurred_at)])
+    assert r.status_code == 200
+    p = db_session.query(PendingTransaction).filter(PendingTransaction.dedup_hash == dh).first()
+    conta, cat = _seed_conta_categoria(db_session)
+    login_client(client, "usera")
+    r = _confirm_pending(client, db_session, p.id, conta.conta_id, cat.categorias_id)
+    assert r.status_code == 200
+    db_session.expire_all()
+    op = db_session.query(Operacao).filter(Operacao.operacoes_id == p.confirmed_transaction_id).first()
+    # comportamento atual: data extraída do valor naive como estava
+    assert op.operacoes_data_lancamento.isoformat() == "2026-11-28"
