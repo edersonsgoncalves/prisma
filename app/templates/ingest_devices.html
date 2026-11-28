@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Dispositivos de Ingestão{% endblock %}
+{% block page_title %}Dispositivos de Ingestão{% endblock %}
+
+{% block content %}
+<div class="card p-0 overflow-hidden max-w-4xl mx-auto">
+  <div class="p-4 border-b" style="border-color:rgba(255,255,255,0.08);">
+    <p class="text-muted" style="font-size:13px;">Dispositivos autorizados a enviar notificações financeiras. Revogar bloqueia o token imediatamente.</p>
+  </div>
+  <div class="table-wrapper">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Nome</th>
+          <th>Status</th>
+          <th>Criado em</th>
+          <th>Último uso</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in devices %}
+        <tr>
+          <td>{{ d.id }}</td>
+          <td>{{ d.name }}</td>
+          <td>
+            {% if d.revoked %}
+              <span class="badge badge-danger">Revogado</span>
+            {% else %}
+              <span class="badge badge-success">Ativo</span>
+            {% endif %}
+          </td>
+          <td class="text-muted" style="font-size:12px;">{{ d.created_at.strftime('%d/%m/%Y %H:%M') if d.created_at else '-' }}</td>
+          <td class="text-muted" style="font-size:12px;">{{ d.last_seen_at.strftime('%d/%m/%Y %H:%M') if d.last_seen_at else '-' }}</td>
+          <td>
+            {% if not d.revoked %}
+            <form method="post" action="/ingest/devices/{{ d.id }}/revoke" style="margin:0;">
+              <input type="hidden" name="csrftoken" value="{{ request.state.csrf_token or '' }}">
+              <button type="submit" class="btn btn-sm btn-ghost" onclick="return confirm('Revogar este dispositivo?')">Revogar</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="text-center p-6 text-muted">Nenhum dispositivo cadastrado.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

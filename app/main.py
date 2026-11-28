@@ -50,6 +50,7 @@ from app.routers.ofx import router as ofx_router
 from app.routers.pdf_fatura import router as pdf_fatura_router
 from app.investimentos.router import router as investimentos_router
 from app.routers.ingest import router as ingest_router
+from app.routers.ingest_devices import router as ingest_devices_router
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -80,6 +81,7 @@ app.mount(
 # ── Routers ───────────────────────────────────────
 app.include_router(auth_router.router)
 app.include_router(ingest_router)
+app.include_router(ingest_devices_router)
 app.include_router(investimentos_router)
 app.include_router(dashboard.router)
 app.include_router(extrato.router)
