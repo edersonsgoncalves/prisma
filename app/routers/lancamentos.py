@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.auth import require_login
-from app.models import Operacao, ContaBancaria, Categoria, FaturaCartao, LogOperacao, Projeto
+from app.models import Operacao, ContaBancaria, Categoria, FaturaCartao, LogOperacao, Projeto, PendingTransaction
 from app.helpers import formata_moeda_brl, mostra_data, cor_valor, mes_por_extenso, formata_parcela
 from app.templates import templates
 
@@ -41,6 +41,22 @@ def _ctx_base(db: Session) -> dict:
         "projetos": db.query(Projeto).order_by(Projeto.projetos_nome).all(),
         "hoje": date.today().isoformat(),
     }
+
+
+def _desvincular_pending_confirmado(db: Session, operacao_ids: list[int]) -> None:
+    """Remove vínculo de pending_transactions com operações que serão excluídas.
+
+    Evita erro de FK (fk_pending_confirmed_tx) ao excluir de operacoes.
+    Mantém o histórico do pending, apenas limpa confirmed_transaction_id.
+    """
+    ids = [int(i) for i in operacao_ids if i is not None]
+    if not ids:
+        return
+    (
+        db.query(PendingTransaction)
+        .filter(PendingTransaction.confirmed_transaction_id.in_(ids))
+        .update({PendingTransaction.confirmed_transaction_id: None}, synchronize_session=False)
+    )
 
 
 # Funções auxiliares movidas para lancamentos_utils.py
@@ -382,6 +398,7 @@ async def deletar_serie(
             f"Removido lançamento avulso '{op.operacoes_descricao[:40]}'",
             sessao.get("id"),
         )
+        _desvincular_pending_confirmado(db, [op.operacoes_id])
         db.delete(op)
         db.commit()
         for f_id in faturas_recalc:
@@ -414,6 +431,7 @@ async def deletar_serie(
             .all()
         )
 
+        _desvincular_pending_confirmado(db, [tl.operacoes_id for tl in futuros])
         parcelas_removidas = 0
         for tl in futuros:
             if tl.operacoes_fatura:
@@ -444,15 +462,19 @@ async def deletar(request: Request, op_id: int, db=Depends(get_db), sessao=Depen
         fat_id = op.operacoes_fatura
         rel_fat_id = None
         desc_backup = op.operacoes_descricao
+        ids_para_excluir = [op_id]
         if op.operacoes_transf_rel:
             rel = db.query(Operacao).filter(Operacao.operacoes_id == op.operacoes_transf_rel).first()
             if rel:
                 rel_fat_id = rel.operacoes_fatura  # captura antes de deletar
+                ids_para_excluir.append(rel.operacoes_id)
                 log_evento(db, "DELETE", "OPERACAO", rel.operacoes_id, f"Removido lançamento relacionado (Transferência) '{rel.operacoes_descricao}'", sessao.get("id"))
+                _desvincular_pending_confirmado(db, [rel.operacoes_id])
                 db.delete(rel)
 
         log_evento(db, "DELETE", "OPERACAO", op_id, f"Removido lançamento '{desc_backup}'", sessao.get("id"))
 
+        _desvincular_pending_confirmado(db, [op_id])
         db.delete(op)
         db.commit()
 
@@ -674,6 +696,7 @@ async def editar(
                         if r_idx > nova_parcela_total and r.operacoes_id != op.operacoes_id:
                             log_evento(db, "DELETE", "OPERACAO", r.operacoes_id, f"Removido por redução de parcelas ({old_parcela_total} -> {nova_parcela_total})", sessao.get("id"))
                             f_id = r.operacoes_fatura
+                            _desvincular_pending_confirmado(db, [r.operacoes_id])
                             db.delete(r)
                             db.flush()
                             if f_id: recalcular_total_fatura(db, f_id)
@@ -889,10 +912,16 @@ async def deletar_massa(
         if op:
             if op.operacoes_fatura: faturas_recalc.add(op.operacoes_fatura)
             
+            ids_del = [op.operacoes_id]
             if op.operacoes_transf_rel:
                 op_rel = db.query(Operacao).filter(Operacao.operacoes_id == op.operacoes_transf_rel).first()
                 if op_rel:
                     if op_rel.operacoes_fatura: faturas_recalc.add(op_rel.operacoes_fatura)
+                    ids_del.append(op_rel.operacoes_id)
+            _desvincular_pending_confirmado(db, ids_del)
+            if op.operacoes_transf_rel:
+                op_rel = db.query(Operacao).filter(Operacao.operacoes_id == op.operacoes_transf_rel).first()
+                if op_rel:
                     db.delete(op_rel)
             
             db.delete(op)
