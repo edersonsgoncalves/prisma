@@ -371,7 +371,7 @@ class PendingTransaction(Base):
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="pending")
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="BRL")
     confirmed_transaction_id: Mapped[Optional[int]] = mapped_column(
-        BigInteger, ForeignKey("operacoes.operacoes_id"), nullable=True
+        BigInteger, ForeignKey("operacoes.operacoes_id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
 

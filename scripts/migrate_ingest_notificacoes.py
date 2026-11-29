@@ -70,6 +70,7 @@ def migrate(database_url: str | None = None):
                     FOREIGN KEY (device_id) REFERENCES ingest_devices(id),
                 CONSTRAINT fk_pending_confirmed_tx
                     FOREIGN KEY (confirmed_transaction_id) REFERENCES operacoes(operacoes_id)
+                    ON DELETE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         """, "create pending_transactions")
     print("Migração concluída com sucesso!")
