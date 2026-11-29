@@ -348,6 +348,30 @@ class IngestDevice(Base):
     )
 
 
+class IngestPairingCode(Base):
+    __tablename__ = "ingest_pairing_codes"
+    __table_args__ = (
+        Index("ix_pairing_owner_expires", "owner_id", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("usuarios.usuario_id"), nullable=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    device_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    device_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("ingest_devices.id"), nullable=True
+    )
+
+    owner: Mapped["Usuario"] = relationship("Usuario")
+    device: Mapped[Optional["IngestDevice"]] = relationship("IngestDevice")
+
+
 class PendingTransaction(Base):
     __tablename__ = "pending_transactions"
     __table_args__ = (

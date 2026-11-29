@@ -70,7 +70,7 @@ app = FastAPI(
 )
 
 # CSRF protection
-app.add_middleware(CSRFMiddleware, secret=SECRET_KEY, exempt_paths={"/ingest/notifications"})
+app.add_middleware(CSRFMiddleware, secret=SECRET_KEY, exempt_paths={"/ingest/notifications", "/ingest/pair"})
 
 # ── Arquivos estáticos ─────────────────────────────
 app.mount(

@@ -4,52 +4,70 @@
 {% block page_title %}Dispositivos de Ingestão{% endblock %}
 
 {% block content %}
-<div class="card p-0 overflow-hidden max-w-4xl mx-auto">
-  <div class="p-4 border-b" style="border-color:rgba(255,255,255,0.08);">
-    <p class="text-muted" style="font-size:13px;">Dispositivos autorizados a enviar notificações financeiras. Revogar bloqueia o token imediatamente.</p>
+<div class="max-w-4xl mx-auto space-y-4">
+  <div class="card p-4">
+    <h2 style="font-size:16px; font-weight:600; margin-bottom:8px;">Parear novo celular</h2>
+    <p class="text-muted" style="font-size:13px; margin-bottom:12px;">Gere um QR code de uso único (5 minutos). O app PNS lê o QR e vincula o celular sem digitar token.</p>
+    {% if pns_public_base_url_error %}
+      <div class="alert alert-danger" style="margin-bottom:12px;">{{ pns_public_base_url_error }}</div>
+    {% endif %}
+    <form method="post" action="/ingest/devices/pairing" class="flex flex-wrap gap-2 items-end">
+      <input type="hidden" name="csrftoken" value="{{ request.state.csrf_token or '' }}">
+      <div style="flex:1; min-width:220px;">
+        <label for="device_name" class="text-muted" style="font-size:12px; display:block; margin-bottom:4px;">Nome do dispositivo</label>
+        <input id="device_name" name="device_name" type="text" maxlength="80" required class="input w-full" placeholder="Ex.: Celular do Ederson">
+      </div>
+      <button type="submit" class="btn btn-primary" {% if pns_public_base_url_error %}disabled{% endif %}>Parear novo celular</button>
+    </form>
   </div>
-  <div class="table-wrapper">
-    <table>
-      <thead>
-        <tr>
-          <th>ID</th>
-          <th>Nome</th>
-          <th>Status</th>
-          <th>Criado em</th>
-          <th>Último uso</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for d in devices %}
-        <tr>
-          <td>{{ d.id }}</td>
-          <td>{{ d.name }}</td>
-          <td>
-            {% if d.revoked %}
-              <span class="badge badge-danger">Revogado</span>
-            {% else %}
-              <span class="badge badge-success">Ativo</span>
-            {% endif %}
-          </td>
-          <td class="text-muted" style="font-size:12px;">{{ d.created_at.strftime('%d/%m/%Y %H:%M') if d.created_at else '-' }}</td>
-          <td class="text-muted" style="font-size:12px;">{{ d.last_seen_at.strftime('%d/%m/%Y %H:%M') if d.last_seen_at else '-' }}</td>
-          <td>
-            {% if not d.revoked %}
-            <form method="post" action="/ingest/devices/{{ d.id }}/revoke" style="margin:0;">
-              <input type="hidden" name="csrftoken" value="{{ request.state.csrf_token or '' }}">
-              <button type="submit" class="btn btn-sm btn-ghost" onclick="return confirm('Revogar este dispositivo?')">Revogar</button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr>
-          <td colspan="6" class="text-center p-6 text-muted">Nenhum dispositivo cadastrado.</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+
+  <div class="card p-0 overflow-hidden">
+    <div class="p-4 border-b" style="border-color:rgba(255,255,255,0.08);">
+      <p class="text-muted" style="font-size:13px;">Dispositivos autorizados a enviar notificações financeiras. Revogar bloqueia o token imediatamente.</p>
+    </div>
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Nome</th>
+            <th>Status</th>
+            <th>Criado em</th>
+            <th>Último uso</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in devices %}
+          <tr>
+            <td>{{ d.id }}</td>
+            <td>{{ d.name }}</td>
+            <td>
+              {% if d.revoked %}
+                <span class="badge badge-danger">Revogado</span>
+              {% else %}
+                <span class="badge badge-success">Ativo</span>
+              {% endif %}
+            </td>
+            <td class="text-muted" style="font-size:12px;">{{ d.created_at.strftime('%d/%m/%Y %H:%M') if d.created_at else '-' }}</td>
+            <td class="text-muted" style="font-size:12px;">{{ d.last_seen_at.strftime('%d/%m/%Y %H:%M') if d.last_seen_at else '-' }}</td>
+            <td>
+              {% if not d.revoked %}
+              <form method="post" action="/ingest/devices/{{ d.id }}/revoke" style="margin:0;">
+                <input type="hidden" name="csrftoken" value="{{ request.state.csrf_token or '' }}">
+                <button type="submit" class="btn btn-sm btn-ghost" onclick="return confirm('Revogar este dispositivo?')">Revogar</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" class="text-center p-6 text-muted">Nenhum dispositivo cadastrado.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 {% endblock %}

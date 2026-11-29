@@ -18,6 +18,9 @@ services:
       - "7777:8000"
     env_file:
       - .env
+    environment:
+      # URL pública HTTPS usada no QR de pareamento do PNS (sem barra final)
+      PNS_PUBLIC_BASE_URL: ${PNS_PUBLIC_BASE_URL:-}
     depends_on:
       - db
     extra_hosts:

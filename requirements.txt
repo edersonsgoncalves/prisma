@@ -37,6 +37,7 @@ python-dotenv==1.0.1
 python-multipart==0.0.20
 pytz==2025.2
 PyYAML==6.0.3
+segno==1.6.1
 six==1.17.0
 SQLAlchemy==2.0.38
 starlette==0.45.3

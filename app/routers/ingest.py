@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import logging
 import re
+import secrets
 import threading
 import time
 from collections import defaultdict, deque
@@ -20,11 +21,12 @@ import os
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ContasMoeda, IngestDevice, PendingTransaction
+from app.models import ContasMoeda, IngestDevice, IngestPairingCode, PendingTransaction
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 logger = logging.getLogger(__name__)
@@ -329,3 +331,110 @@ async def ingest_notifications(
         duplicates,
     )
     return {"received": len(payload.items), "inserted": inserted, "duplicates": duplicates}
+
+
+# ── Pareamento por QR (código de uso único) ──────────────────────────
+
+PAIR_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
+PAIR_MAX_BODY_BYTES = 1024
+
+
+class PairRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(..., min_length=20, max_length=64)
+
+    @field_validator("code")
+    @classmethod
+    def _code(cls, v: str) -> str:
+        if not isinstance(v, str) or not PAIR_CODE_RE.match(v):
+            raise ValueError("code inválido")
+        return v
+
+
+def _pair_generic_404() -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": "Código inválido ou expirado"})
+
+
+@router.post("/pair")
+async def pair_device(request: Request, db: Session = Depends(get_db)):
+    # Rota pública: sem sessão, sem Authorization; o código é a credencial.
+    ip = _client_ip(request)
+    if not _check_auth_fail_limit(ip):
+        return _rate_limited()
+
+    try:
+        raw_body = await _read_body_limited(request, PAIR_MAX_BODY_BYTES)
+    except ValueError:
+        return JSONResponse(status_code=413, content={"detail": "Payload muito grande"})
+
+    try:
+        payload_obj = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        _register_auth_fail(ip)
+        return JSONResponse(status_code=422, content={"detail": "JSON inválido"})
+
+    try:
+        payload = PairRequest.model_validate(payload_obj)
+    except ValidationError as e:
+        _register_auth_fail(ip)
+        return JSONResponse(status_code=422, content={"detail": json.loads(e.json())})
+
+    code_hash = _hash_token(payload.code)
+    now = datetime.now()
+    token = secrets.token_urlsafe(32)
+    token_hash = _hash_token(token)
+
+    try:
+        # Gate atômico: marca como usado somente se ainda ativo.
+        result = db.execute(
+            update(IngestPairingCode)
+            .where(
+                IngestPairingCode.code_hash == code_hash,
+                IngestPairingCode.used_at.is_(None),
+                IngestPairingCode.cancelled_at.is_(None),
+                IngestPairingCode.expires_at > now,
+            )
+            .values(used_at=now)
+        )
+        if result.rowcount != 1:
+            db.rollback()
+            _register_auth_fail(ip)
+            return _pair_generic_404()
+
+        pairing = (
+            db.query(IngestPairingCode)
+            .filter(IngestPairingCode.code_hash == code_hash)
+            .first()
+        )
+        if not pairing or pairing.used_at is None:
+            db.rollback()
+            _register_auth_fail(ip)
+            return _pair_generic_404()
+
+        device = IngestDevice(
+            owner_id=pairing.owner_id,
+            name=pairing.device_name,
+            token_hash=token_hash,
+            revoked=0,
+            created_at=now,
+            last_seen_at=None,
+        )
+        db.add(device)
+        db.flush()
+        device_id = device.id
+        device_name = pairing.device_name
+        pairing.device_id = device_id
+        db.add(pairing)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("pair_device failed")
+        return JSONResponse(status_code=500, content={"detail": "Erro interno"})
+
+    resp = JSONResponse(
+        status_code=200,
+        content={"token": token, "device_id": device_id, "name": device_name},
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
