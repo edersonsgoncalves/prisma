@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+
+{% block title %}Parear celular{% endblock %}
+{% block page_title %}Parear novo celular{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto">
+  <div class="card p-6">
+    <div class="text-center">
+      <p class="text-muted" style="font-size:13px; margin-bottom:4px;">Dispositivo</p>
+      <h2 style="font-size:20px; font-weight:700; margin-bottom:16px;">{{ pairing.device_name }}</h2>
+
+      <div id="qr-area" style="display:inline-block; background:#fff; padding:12px; border-radius:12px; margin-bottom:16px;">
+        {{ qr_svg | safe }}
+      </div>
+
+      <div id="status-area" style="margin-bottom:16px;">
+        <p id="countdown" style="font-size:14px; font-weight:600;">Expira em 05:00</p>
+        <p class="text-muted" style="font-size:12px; margin-top:4px;">A página verifica o status a cada 3 segundos.</p>
+      </div>
+
+      <div class="alert alert-warning" style="text-align:left; margin-bottom:16px;">
+        Este QR vincula um celular à sua conta. Não compartilhe.
+      </div>
+
+      <div class="flex gap-2 justify-center flex-wrap">
+        <button id="cancel-btn" type="button" class="btn btn-ghost">Cancelar</button>
+        <a href="/ingest/devices" class="btn btn-primary" id="devices-link" style="display:none;">Ir para dispositivos</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var pairingId = {{ pairing.id }};
+  var expiresIn = {{ expires_in_seconds }};
+  var csrf = {{ (request.state.csrf_token or '') | tojson }};
+  var countdownEl = document.getElementById('countdown');
+  var statusArea = document.getElementById('status-area');
+  var qrArea = document.getElementById('qr-area');
+  var cancelBtn = document.getElementById('cancel-btn');
+  var devicesLink = document.getElementById('devices-link');
+  var done = false;
+
+  // Evita reexibir QR em reload: troca URL para página segura (GET)
+  try { window.history.replaceState({}, '', '/ingest/devices/pairing/' + pairingId); } catch(e) {}
+
+  function fmt(s) {
+    var m = Math.floor(s / 60);
+    var sec = s % 60;
+    return String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
+  }
+
+  function showFinal(msg, ok) {
+    done = true;
+    qrArea.style.display = 'none';
+    cancelBtn.style.display = 'none';
+    devicesLink.style.display = 'inline-flex';
+    statusArea.innerHTML = '<p style="font-size:16px;font-weight:700;color:' + (ok ? '#22c55e' : '#ef4444') + ';">' + msg + '</p>';
+  }
+
+  var tick = setInterval(function() {
+    if (done) { clearInterval(tick); return; }
+    expiresIn -= 1;
+    if (expiresIn <= 0) {
+      expiresIn = 0;
+      countdownEl.textContent = 'Expira em 00:00';
+      clearInterval(tick);
+      showFinal('QR expirado', false);
+      return;
+    }
+    countdownEl.textContent = 'Expira em ' + fmt(expiresIn);
+  }, 1000);
+
+  async function poll() {
+    if (done) return;
+    try {
+      var r = await fetch('/ingest/devices/pairing/' + pairingId + '/status', {credentials:'same-origin'});
+      if (!r.ok) return;
+      var data = await r.json();
+      if (data.status === 'used') { showFinal('Celular vinculado ✓', true); }
+      else if (data.status === 'expired') { showFinal('QR expirado', false); }
+      else if (data.status === 'cancelled') { showFinal('Pareamento cancelado', false); }
+    } catch(e) {}
+  }
+
+  setInterval(poll, 3000);
+  poll();
+
+  cancelBtn.addEventListener('click', async function() {
+    cancelBtn.disabled = true;
+    try {
+      await fetch('/ingest/devices/pairing/' + pairingId + '/cancel', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: 'csrftoken=' + encodeURIComponent(csrf)
+      });
+    } catch(e) {}
+    showFinal('Pareamento cancelado', false);
+  });
+})();
+</script>
+{% endblock %}

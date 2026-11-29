@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Erro {{ status_code }}{% endblock %}
+{% block page_title %}Erro{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto">
+  <div class="card p-6 text-center">
+    <h2 style="font-size:24px; font-weight:700; margin-bottom:8px;">{{ status_code }}</h2>
+    <p class="text-muted" style="margin-bottom:16px;">{{ detail }}</p>
+    <a href="/dashboard" class="btn btn-primary">Voltar ao início</a>
+  </div>
+</div>
+{% endblock %}

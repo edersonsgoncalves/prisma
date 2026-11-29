@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Pareamento{% endblock %}
+{% block page_title %}Pareamento de dispositivo{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto">
+  <div class="card p-6 text-center">
+    <h2 style="font-size:20px; font-weight:700; margin-bottom:12px;">{{ pairing.device_name }}</h2>
+    {% if status == 'used' %}
+      <p style="font-size:16px; font-weight:700; color:#22c55e; margin-bottom:16px;">Celular vinculado ✓</p>
+    {% elif status == 'expired' %}
+      <p style="font-size:16px; font-weight:700; color:#ef4444; margin-bottom:16px;">QR expirado</p>
+    {% elif status == 'cancelled' %}
+      <p style="font-size:16px; font-weight:700; color:#ef4444; margin-bottom:16px;">Pareamento cancelado</p>
+    {% else %}
+      <p style="font-size:16px; font-weight:700; margin-bottom:16px;">Pareamento pendente</p>
+      <p class="text-muted" style="font-size:13px; margin-bottom:16px;">O QR não pode ser reexibido por segurança. Se necessário, gere um novo pareamento.</p>
+    {% endif %}
+    <a href="/ingest/devices" class="btn btn-primary">Ir para dispositivos</a>
+  </div>
+</div>
+{% endblock %}
