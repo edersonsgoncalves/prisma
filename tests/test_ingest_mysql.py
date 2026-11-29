@@ -202,3 +202,46 @@ def test_confirm_atomic_rollback(mysql_session):
     assert p2.status == "pending"
     assert p2.confirmed_transaction_id is None
     assert db.query(Operacao).count() == ops_before
+
+
+def test_currency_migration_idempotent(mysql_test_db):
+    import subprocess, sys
+    from app.database import Base
+
+    u = mysql_test_db["url"]
+    engine = mysql_test_db["engine"]
+    assert str(u.database).endswith("_test")
+    assert int(u.port or 3306) == int(os.getenv("TEST_MYSQL_DEV_PORT", "3307"))
+
+    # Prepara pré-requisitos: cria schema base e aplica ingest migration, depois currency.
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    with engine.connect() as conn:
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for t in ["pending_transactions", "ingest_devices"]:
+            conn.execute(text(f"DROP TABLE IF EXISTS `{t}`"))
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+        conn.commit()
+
+    env = os.environ.copy()
+    env["INGEST_MIGRATION_DATABASE_URL"] = str(u)
+    env["TEST_MYSQL_DEV_PORT"] = str(int(os.getenv("TEST_MYSQL_DEV_PORT", "3307")))
+    repo_root = Path(__file__).resolve().parents[1]
+    py = sys.executable
+
+    r1 = subprocess.run([py, "scripts/migrate_ingest_notificacoes.py", "--database-url", str(u)], cwd=str(repo_root), env=env, capture_output=True, text=True)
+    assert r1.returncode == 0, r1.stdout + "\n" + r1.stderr
+
+    r2 = subprocess.run([py, "scripts/migrate_ingest_currency.py", "--database-url", str(u)], cwd=str(repo_root), env=env, capture_output=True, text=True)
+    assert r2.returncode == 0, r2.stdout + "\n" + r2.stderr
+    r3 = subprocess.run([py, "scripts/migrate_ingest_currency.py", "--database-url", str(u)], cwd=str(repo_root), env=env, capture_output=True, text=True)
+    assert r3.returncode == 0, r3.stdout + "\n" + r3.stderr
+
+    with engine.connect() as conn:
+        col = conn.execute(text("""
+            SELECT COLUMN_NAME, COLUMN_DEFAULT, IS_NULLABLE, COLUMN_TYPE
+            FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='pending_transactions' AND COLUMN_NAME='currency'
+        """)).mappings().first()
+        assert col is not None
+        assert str(col["IS_NULLABLE"]).upper() == "NO"

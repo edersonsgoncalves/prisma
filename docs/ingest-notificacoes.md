@@ -5,9 +5,15 @@
 - `GET/POST /ingest/devices`: gestão web autenticada de dispositivos (listar/revogar).
 - `GET/POST /pending`: fila web autenticada para revisão manual, confirmação ou descarte.
 
+## Moeda (v1.1)
+- Cada item pode incluir `currency` (ISO 4217, 3 letras maiúsculas, regex `^[A-Z]{3}$`). Default: `BRL`.
+- `BRL` segue direto. Moeda não-BRL suportada deve existir em `contas_moedas`; caso contrário retorna 422 claro.
+- `pending_transactions` preserva `currency`. Na confirmação, se a moeda do pending diferir da moeda da conta, o fluxo exige `valor_convertido` (e aceita `cotacao` opcional).
+
 ## Migração
 ```bash
 docker compose exec app python scripts/migrate_ingest_notificacoes.py
+docker compose exec app python scripts/migrate_ingest_currency.py
 ```
 
 ## Criar dispositivo
