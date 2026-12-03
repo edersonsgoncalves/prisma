@@ -907,9 +907,38 @@
       <h2 class="modal-title">Pagamentos Efetuados</h2>
       <button class="modal-close" onclick="closeModal('modalPagamentosEfetuados')">&times;</button>
     </div>
-      {% for p in pagamentos %}
-        <span class="label-muted">{{ mostra_data(p.operacoes_data_lancamento) }} | {{ p.operacoes_descricao }}</span><br/>{{ formata_moeda(p.operacoes_valor) }}<br/>
-      {% endfor %}
+    {% if pagamentos %}
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        {% for p in pagamentos %}
+          {% set conta_origem = p.transf_rel_obj.conta if p.transf_rel_obj and p.transf_rel_obj.conta else none %}
+          <div style="padding: 10px 12px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 8px;">
+            <div style="display: flex; justify-content: space-between; gap: 12px; align-items: flex-start;">
+              <div style="min-width: 0;">
+                <div class="label-muted" style="font-size: 12px; margin-bottom: 2px;">{{ mostra_data(p.operacoes_data_lancamento) }}</div>
+                <button type="button"
+                        data-id="{{ p.operacoes_id }}"
+                        onclick="closeModal('modalPagamentosEfetuados'); openEditOpModal(this)"
+                        style="background: none; border: none; padding: 0; margin: 0; color: var(--primary, #2563eb); cursor: pointer; text-align: left; font: inherit; text-decoration: underline;">
+                  {{ p.operacoes_descricao }}
+                </button>
+                {% if conta_origem %}
+                  <div style="margin-top: 4px; font-size: 12px;">
+                    <a href="/extrato?c={{ conta_origem.conta_id }}&m={{ p.operacoes_data_lancamento.month }}&y={{ p.operacoes_data_lancamento.year }}"
+                       class="label-muted"
+                       style="text-decoration: underline;">
+                      Ver extrato de {{ conta_origem.nome_conta }}
+                    </a>
+                  </div>
+                {% endif %}
+              </div>
+              <div style="font-weight: 600; white-space: nowrap;">{{ formata_moeda(p.operacoes_valor) }}</div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="label-muted">Nenhum pagamento efetuado.</p>
+    {% endif %}
   </div>
 </div>
 
