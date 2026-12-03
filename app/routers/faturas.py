@@ -543,13 +543,28 @@ async def mover_lancamento_fatura(
     op = db.query(Operacao).filter(Operacao.operacoes_id == operacao_id).first()
     if not op:
         return RedirectResponse(url="/faturas", status_code=303)
-    
+
+    nova_fatura = db.query(FaturaCartao).filter(FaturaCartao.fatura_id == nova_fatura_id).first()
+    if not nova_fatura:
+        destino = op.operacoes_fatura or "/faturas"
+        return RedirectResponse(url=f"/faturas/{destino}" if isinstance(destino, int) else destino, status_code=303)
+
     id_antiga = op.operacoes_fatura
+    if id_antiga == nova_fatura_id:
+        return RedirectResponse(url=f"/faturas/{nova_fatura_id}", status_code=303)
+
     op.operacoes_fatura = nova_fatura_id
-    
+    if int(nova_fatura.fechado or 0) == 1:
+        nova_fatura.fechado = 0
+        log_evento(db, "UPDATE", "FATURA", nova_fatura.fatura_id, "Fatura reaberta automaticamente por movimentação de lançamento.", sessao.get("id"))
+
     log_evento(db, "UPDATE", "OPERACAO", operacao_id, f"Movido da fatura {id_antiga} para {nova_fatura_id}", sessao.get("id"))
     db.commit()
-    
+
+    if id_antiga:
+        recalcular_total_fatura(db, id_antiga)
+    recalcular_total_fatura(db, nova_fatura_id)
+
     return RedirectResponse(url=f"/faturas/{nova_fatura_id}", status_code=303)
 
 

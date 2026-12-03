@@ -921,15 +921,21 @@
                         style="background: none; border: none; padding: 0; margin: 0; color: var(--primary, #2563eb); cursor: pointer; text-align: left; font: inherit; text-decoration: underline;">
                   {{ p.operacoes_descricao }}
                 </button>
-                {% if conta_origem %}
-                  <div style="margin-top: 4px; font-size: 12px;">
+                <div style="margin-top: 4px; font-size: 12px; display: flex; gap: 12px; flex-wrap: wrap;">
+                  {% if conta_origem %}
                     <a href="/extrato?c={{ conta_origem.conta_id }}&m={{ p.operacoes_data_lancamento.month }}&y={{ p.operacoes_data_lancamento.year }}"
                        class="label-muted"
                        style="text-decoration: underline;">
                       Ver extrato de {{ conta_origem.nome_conta }}
                     </a>
-                  </div>
-                {% endif %}
+                  {% endif %}
+                  <button type="button"
+                          class="label-muted"
+                          onclick="closeModal('modalPagamentosEfetuados'); abrirModalMoverFatura('{{ p.operacoes_id }}', '{{ p.operacoes_fatura }}')"
+                          style="background: none; border: none; padding: 0; margin: 0; cursor: pointer; text-decoration: underline; font: inherit;">
+                    Mover fatura
+                  </button>
+                </div>
               </div>
               <div style="font-weight: 600; white-space: nowrap;">{{ formata_moeda(p.operacoes_valor) }}</div>
             </div>
