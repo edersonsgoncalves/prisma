@@ -27,9 +27,14 @@
 </div>
 
 <div class="card" style="padding:24px;">
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:12px; flex-wrap:wrap;">
     <h3 style="margin:0;">Pré-visualização</h3>
-    <div id="resumoLote" class="text-muted" style="font-size:13px;"></div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <div id="resumoLote" class="text-muted" style="font-size:13px;"></div>
+      <button type="button" class="btn btn-sm" style="background:var(--bg-card); border:1px solid var(--border);" onclick="setAcaoBulk('duplicado','ignorar')">Ignorar duplicados exatos</button>
+      <button type="button" class="btn btn-sm" style="background:var(--bg-card); border:1px solid var(--border);" onclick="setAcaoBulk('possivel_duplicado','ignorar')">Ignorar possíveis</button>
+      <button type="button" class="btn btn-sm" style="background:var(--bg-card); border:1px solid var(--border);" onclick="setAcaoBulk('possivel_duplicado','inserir')">Inserir possíveis</button>
+    </div>
   </div>
   <div style="overflow:auto;">
     <table class="table" style="width:100%; font-size:13px;">
@@ -76,6 +81,8 @@ async function enviarPreview() {
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || 'Erro ao processar arquivo');
     itensPreview = data.itens || [];
+    window._ultimosErros = data.erros || [];
+    window._totalLido = data.total_lido || 0;
     renderPreview(data);
     status.textContent = data.erros && data.erros.length ? `${data.erros.length} linha(s) com erro foram ignoradas na prévia.` : 'Prévia gerada com sucesso.';
     btn.disabled = itensPreview.length === 0;
@@ -87,6 +94,13 @@ async function enviarPreview() {
 }
 
 function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function setAcaoBulk(dupStatus, acao) {
+  for (const it of itensPreview) {
+    if ((it.dup_status || 'novo') === dupStatus) it.acao = acao;
+  }
+  renderPreview({ itens: itensPreview, erros: window._ultimosErros || [], total_validos: itensPreview.length, total_lido: (window._totalLido || itensPreview.length) });
+}
 
 function renderPreview(data) {
   const body = document.getElementById('previewBody');
@@ -106,7 +120,8 @@ function renderPreview(data) {
     if (dup === 'duplicado') dupLabel = `<span style="color:var(--danger);">Duplicado${it.dup_operacao_id ? ` #${it.dup_operacao_id}` : ''}</span>`;
     if (dup === 'possivel_duplicado') dupLabel = `<span style="color:#f59e0b;">Possível duplicado${it.dup_operacao_id ? ` #${it.dup_operacao_id}` : ''}</span>`;
     const dupDesc = it.dup_descricao ? `<div class="text-muted" style="font-size:11px;">Existente: ${esc(it.dup_descricao)}</div>` : '';
-    const acao = it.acao || (dup === 'novo' ? 'inserir' : 'ignorar');
+    const acaoPadrao = dup === 'duplicado' ? 'ignorar' : 'inserir';
+    const acao = it.acao || acaoPadrao;
     it.acao = acao;
     linhas.push(`<tr>
       <td>${it.linha}</td>

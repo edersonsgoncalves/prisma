@@ -854,7 +854,9 @@ async def importar_lote_preview(
             ex_dt = ex.operacoes_data_lancamento
             ex_tipo = int(ex.operacoes_tipo or 0)
             mesma_data = ex_dt == dt
-            mesmo_valor = abs(ex_val - valor_assinado) < 0.01
+            diff_valor = abs(ex_val - valor_assinado)
+            mesmo_valor = diff_valor < 0.01
+            valor_proximo = diff_valor <= 0.05
             mesmo_tipo = ex_tipo == tipo
             desc_ex = (ex.operacoes_descricao or "").strip().lower()
             desc_novo = desc.strip().lower()
@@ -864,13 +866,19 @@ async def importar_lote_preview(
                 dup_match = ex
                 break
             if mesma_data and mesmo_valor and mesmo_tipo:
-                dup_status = "possivel_duplicado"
-                dup_match = ex
-            elif mesmo_valor and mesmo_tipo and abs((ex_dt - dt).days) <= 2 and dup_status != "possivel_duplicado":
+                if dup_status != "duplicado":
+                    dup_status = "possivel_duplicado"
+                    dup_match = ex
+            elif mesma_data and valor_proximo and mesmo_tipo:
+                if dup_status == "novo":
+                    dup_status = "possivel_duplicado"
+                    dup_match = ex
+            elif mesmo_valor and mesmo_tipo and abs((ex_dt - dt).days) <= 2 and dup_status == "novo":
                 dup_status = "possivel_duplicado"
                 dup_match = ex
 
-        acao = "ignorar" if dup_status in ("duplicado", "possivel_duplicado") else "inserir"
+        # Duplicado exato: ignorar por padrão. Possível duplicado: inserir por padrão, mas sinalizar.
+        acao = "ignorar" if dup_status == "duplicado" else "inserir"
         itens.append({
             "linha": idx,
             "data": dt.isoformat(),
