@@ -406,6 +406,70 @@ async def fechar_fatura(
     return RedirectResponse(url=f"/faturas/{fatura_id_final}", status_code=303)
 
 
+@router.get("/{fatura_id}/reabrir")
+async def reabrir_fatura(
+    fatura_id: int,
+    db: Session = Depends(get_db),
+    sessao=Depends(require_login),
+):
+    fatura = db.query(FaturaCartao).filter(FaturaCartao.fatura_id == fatura_id).first()
+    if not fatura or fatura.fechado != 1:
+        return RedirectResponse(url=f"/faturas/{fatura_id}", status_code=303)
+
+    cartao_nome = db.query(ContaBancaria).filter(ContaBancaria.conta_id == fatura.conta_id).first()
+    cartao_nome_tratado = cartao_nome.nome_conta if cartao_nome else "Sem Nome"
+    desc_pagamento = (
+        f"Pagamento fatura | {cartao_nome_tratado} | "
+        f"Fatura {MESES_PT[fatura.mes_referencia.month]}/{fatura.mes_referencia.strftime('%y')}"
+    )
+
+    pagamentos_auto = db.query(Operacao).filter(
+        Operacao.operacoes_tipo == 0,
+        Operacao.operacoes_validacao == 1,
+        Operacao.operacoes_conta == fatura.conta_id,
+        Operacao.operacoes_descricao == desc_pagamento,
+        Operacao.operacoes_valor > 0,
+    ).all()
+
+    faturas_para_recalcular = set()
+    for op_entrada in pagamentos_auto:
+        op_saida = None
+        if op_entrada.operacoes_transf_rel:
+            op_saida = db.query(Operacao).filter(
+                Operacao.operacoes_id == op_entrada.operacoes_transf_rel
+            ).first()
+
+        if op_saida and int(op_saida.operacoes_tipo) == 0:
+            # Desvincula para evitar restrições de FK entre o par
+            op_saida.operacoes_transf_rel = None
+            op_entrada.operacoes_transf_rel = None
+            db.flush()
+
+            if op_saida.operacoes_fatura:
+                faturas_para_recalcular.add(op_saida.operacoes_fatura)
+            if op_entrada.operacoes_fatura:
+                faturas_para_recalcular.add(op_entrada.operacoes_fatura)
+
+            db.delete(op_saida)
+            db.delete(op_entrada)
+
+    fatura.fechado = 0
+    log_evento(
+        db,
+        "UPDATE",
+        "FATURA",
+        fatura.fatura_id,
+        f"Fatura reaberta (pagamentos automáticos removidos: {len(pagamentos_auto)})",
+        sessao.get("id"),
+    )
+    db.commit()
+
+    for f_id in faturas_para_recalcular:
+        recalcular_total_fatura(db, f_id)
+
+    return RedirectResponse(url=f"/faturas/{fatura_id}", status_code=303)
+
+
 @router.post("/pagar")
 async def pagar_fatura(
     request: Request,
