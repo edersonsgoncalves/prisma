@@ -234,6 +234,8 @@ async def editar_transferencia(
 
     detalhes = f"Transferência editada: '{descricao}' R$ {valor_float} de conta {conta} -> {conta_destino}"
 
+    is_pagamento_fatura = int(op.operacoes_tipo) == 0
+
     if op_saida:
         op_saida.operacoes_descricao = descricao
         op_saida.operacoes_conta = conta
@@ -247,9 +249,13 @@ async def editar_transferencia(
         # Recalcula fatura se a conta de origem for cartão
         acct_saida_obj = db.query(ContaBancaria).filter(ContaBancaria.conta_id == conta).first()
         if acct_saida_obj and acct_saida_obj.tipo_conta == 4:
-            op_saida.operacoes_fatura = get_or_create_fatura(db, conta, dt_operacao)
-            if op_saida.operacoes_fatura: faturas_para_recalcular.add(op_saida.operacoes_fatura)
+            if is_pagamento_fatura and op_saida.operacoes_fatura:
+                faturas_para_recalcular.add(op_saida.operacoes_fatura)
+            else:
+                op_saida.operacoes_fatura = get_or_create_fatura(db, conta, dt_operacao)
+                if op_saida.operacoes_fatura: faturas_para_recalcular.add(op_saida.operacoes_fatura)
         else:
+            if op_saida.operacoes_fatura: faturas_para_recalcular.add(op_saida.operacoes_fatura)
             op_saida.operacoes_fatura = None
 
         log_evento(db, "UPDATE", "OPERACAO", op_saida.operacoes_id, detalhes, sessao.get("id"))
@@ -266,9 +272,13 @@ async def editar_transferencia(
         # Recalcula fatura se a conta destino for cartão
         acct_entrada_obj = db.query(ContaBancaria).filter(ContaBancaria.conta_id == conta_destino).first()
         if acct_entrada_obj and acct_entrada_obj.tipo_conta == 4:
-            op_entrada.operacoes_fatura = get_or_create_fatura(db, conta_destino, dt_operacao)
-            if op_entrada.operacoes_fatura: faturas_para_recalcular.add(op_entrada.operacoes_fatura)
+            if is_pagamento_fatura and op_entrada.operacoes_fatura:
+                faturas_para_recalcular.add(op_entrada.operacoes_fatura)
+            else:
+                op_entrada.operacoes_fatura = get_or_create_fatura(db, conta_destino, dt_operacao)
+                if op_entrada.operacoes_fatura: faturas_para_recalcular.add(op_entrada.operacoes_fatura)
         else:
+            if op_entrada.operacoes_fatura: faturas_para_recalcular.add(op_entrada.operacoes_fatura)
             op_entrada.operacoes_fatura = None
 
         log_evento(db, "UPDATE", "OPERACAO", op_entrada.operacoes_id, detalhes, sessao.get("id"))
@@ -307,8 +317,11 @@ async def editar_transferencia(
                 if acct_s and acct_s.tipo_conta == 4:
                     old_f = s_op.operacoes_fatura
                     if old_f: faturas_para_recalcular.add(old_f)
-                    s_op.operacoes_fatura = get_or_create_fatura(db, conta, s_op.operacoes_data_lancamento)
-                    if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
+                    if is_pagamento_fatura and s_op.operacoes_fatura:
+                        faturas_para_recalcular.add(s_op.operacoes_fatura)
+                    else:
+                        s_op.operacoes_fatura = get_or_create_fatura(db, conta, s_op.operacoes_data_lancamento)
+                        if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
                 else:
                     if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
                     s_op.operacoes_fatura = None
@@ -320,8 +333,11 @@ async def editar_transferencia(
                 if acct_s and acct_s.tipo_conta == 4:
                     old_f = s_op.operacoes_fatura
                     if old_f: faturas_para_recalcular.add(old_f)
-                    s_op.operacoes_fatura = get_or_create_fatura(db, conta_destino, s_op.operacoes_data_lancamento)
-                    if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
+                    if is_pagamento_fatura and s_op.operacoes_fatura:
+                        faturas_para_recalcular.add(s_op.operacoes_fatura)
+                    else:
+                        s_op.operacoes_fatura = get_or_create_fatura(db, conta_destino, s_op.operacoes_data_lancamento)
+                        if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
                 else:
                     if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
                     s_op.operacoes_fatura = None
