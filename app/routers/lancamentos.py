@@ -52,11 +52,16 @@ def _desvincular_pending_confirmado(db: Session, operacao_ids: list[int]) -> Non
     ids = [int(i) for i in operacao_ids if i is not None]
     if not ids:
         return
-    (
-        db.query(PendingTransaction)
-        .filter(PendingTransaction.confirmed_transaction_id.in_(ids))
-        .update({PendingTransaction.confirmed_transaction_id: None}, synchronize_session=False)
-    )
+    try:
+        with db.begin_nested():
+            (
+                db.query(PendingTransaction)
+                .filter(PendingTransaction.confirmed_transaction_id.in_(ids))
+                .update({PendingTransaction.confirmed_transaction_id: None}, synchronize_session=False)
+            )
+    except Exception:
+        # Ambiente pode não ter tabela/migração de pending_transactions; exclusão não deve falhar por isso.
+        pass
 
 
 # Funções auxiliares movidas para lancamentos_utils.py

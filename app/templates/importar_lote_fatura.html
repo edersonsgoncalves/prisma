@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Importar Lançamentos em Lote{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:24px;">
+  <div>
+    <h1>Importar Lançamentos em Lote</h1>
+    <p class="text-muted">Fatura {{ fatura.cartao.nome_conta if fatura.cartao else '' }} — {{ fatura.data_vencimento.strftime('%m/%Y') if fatura.data_vencimento else '' }}</p>
+  </div>
+  <a href="/faturas/{{ fatura.fatura_id }}" class="btn btn-sm" style="background:var(--bg-card); border:1px solid var(--border);">← Voltar para fatura</a>
+</div>
+
+<div class="card" style="padding:24px; margin-bottom:20px;">
+  <div class="form-group" style="margin-bottom:16px;">
+    <label class="form-label">Arquivo (CSV ou JSON)</label>
+    <input type="file" id="arquivoLote" class="form-control" accept=".csv,.json,.txt">
+    <div class="text-muted" style="font-size:12px; margin-top:8px;">
+      CSV: colunas aceitas <code>data,descricao,valor,tipo,parcela,adicional,efetivado,categoria</code> (cabeçalho flexível).<br>
+      JSON: lista de objetos com as mesmas chaves. <code>tipo</code>: 3=despesa, 1=receita. Data: <code>YYYY-MM-DD</code> ou <code>DD/MM/YYYY</code>.
+    </div>
+  </div>
+  <div style="display:flex; gap:10px;">
+    <button class="btn btn-primary" type="button" onclick="enviarPreview()">Pré-visualizar</button>
+    <button class="btn btn-success" type="button" id="btnConfirmar" onclick="confirmarImportacao()" disabled>Confirmar importação</button>
+  </div>
+  <div id="statusLote" class="text-muted" style="margin-top:12px; font-size:13px;"></div>
+</div>
+
+<div class="card" style="padding:24px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <h3 style="margin:0;">Pré-visualização</h3>
+    <div id="resumoLote" class="text-muted" style="font-size:13px;"></div>
+  </div>
+  <div style="overflow:auto;">
+    <table class="table" style="width:100%; font-size:13px;">
+      <thead>
+        <tr>
+          <th>Linha</th><th>Data</th><th>Descrição</th><th>Valor</th><th>Tipo</th><th>Duplicidade</th><th>Ação</th>
+        </tr>
+      </thead>
+      <tbody id="previewBody">
+        <tr><td colspan="7" class="text-muted">Nenhum arquivo processado.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let itensPreview = [];
+const faturaId = {{ fatura.fatura_id }};
+
+function fmtMoeda(v) {
+  return Number(v).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+}
+
+async function enviarPreview() {
+  const input = document.getElementById('arquivoLote');
+  const status = document.getElementById('statusLote');
+  const btn = document.getElementById('btnConfirmar');
+  btn.disabled = true;
+  itensPreview = [];
+  if (!input.files || !input.files[0]) {
+    status.textContent = 'Selecione um arquivo CSV ou JSON.';
+    return;
+  }
+  const fd = new FormData();
+  fd.append('arquivo', input.files[0]);
+  fd.append('csrf_token', '{{ csrf_token(request) }}');
+  status.textContent = 'Processando arquivo...';
+  try {
+    const resp = await fetch(`/faturas/${faturaId}/importar-lote/preview`, {
+      method: 'POST',
+      body: fd,
+      headers: { 'x-csrftoken': '{{ csrf_token(request) }}' }
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Erro ao processar arquivo');
+    itensPreview = data.itens || [];
+    renderPreview(data);
+    status.textContent = data.erros && data.erros.length ? `${data.erros.length} linha(s) com erro foram ignoradas na prévia.` : 'Prévia gerada com sucesso.';
+    btn.disabled = itensPreview.length === 0;
+  } catch (e) {
+    console.error(e);
+    status.textContent = e.message || 'Falha ao processar arquivo.';
+    renderPreview({itens: [], erros: []});
+  }
+}
+
+function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function renderPreview(data) {
+  const body = document.getElementById('previewBody');
+  const resumo = document.getElementById('resumoLote');
+  const itens = data.itens || [];
+  const erros = data.erros || [];
+  const dups = itens.filter(i => i.dup_status && i.dup_status !== 'novo').length;
+  resumo.textContent = `${data.total_validos || 0} válido(s) de ${data.total_lido || 0} lido(s)${dups ? ` — ${dups} possível(is) duplicidade(s)` : ''}`;
+  const linhas = [];
+  itensPreview = itens;
+  for (let i = 0; i < itens.length; i++) {
+    const it = itens[i];
+    const tipo = it.tipo == 1 ? 'Receita' : 'Despesa';
+    const sinal = it.tipo == 3 ? '-' : '+';
+    const dup = it.dup_status || 'novo';
+    let dupLabel = '<span style="color:var(--success);">Novo</span>';
+    if (dup === 'duplicado') dupLabel = `<span style="color:var(--danger);">Duplicado${it.dup_operacao_id ? ` #${it.dup_operacao_id}` : ''}</span>`;
+    if (dup === 'possivel_duplicado') dupLabel = `<span style="color:#f59e0b;">Possível duplicado${it.dup_operacao_id ? ` #${it.dup_operacao_id}` : ''}</span>`;
+    const dupDesc = it.dup_descricao ? `<div class="text-muted" style="font-size:11px;">Existente: ${esc(it.dup_descricao)}</div>` : '';
+    const acao = it.acao || (dup === 'novo' ? 'inserir' : 'ignorar');
+    it.acao = acao;
+    linhas.push(`<tr>
+      <td>${it.linha}</td>
+      <td>${esc(it.data)}</td>
+      <td>${esc(it.descricao)}${dupDesc}</td>
+      <td>${sinal} ${fmtMoeda(it.valor)}</td>
+      <td>${tipo}</td>
+      <td>${dupLabel}</td>
+      <td>
+        <select class="form-control" style="font-size:12px; padding:4px 6px;" onchange="itensPreview[${i}].acao=this.value">
+          <option value="inserir" ${acao==='inserir'?'selected':''}>Inserir</option>
+          <option value="ignorar" ${acao==='ignorar'?'selected':''}>Ignorar</option>
+          <option value="vincular" ${acao==='vincular'?'selected':''}>Vincular/Ignorar</option>
+        </select>
+      </td>
+    </tr>`);
+  }
+  for (const er of erros) {
+    linhas.push(`<tr>
+      <td>${er.linha}</td><td colspan="5" class="text-muted">${esc((er.erros||[]).join(', '))}</td>
+      <td style="color:var(--danger);">Erro</td>
+    </tr>`);
+  }
+  body.innerHTML = linhas.length ? linhas.join('') : '<tr><td colspan="7" class="text-muted">Nenhum registro válido.</td></tr>';
+}
+
+async function confirmarImportacao() {
+  if (!itensPreview.length) return;
+  const status = document.getElementById('statusLote');
+  const btn = document.getElementById('btnConfirmar');
+  btn.disabled = true;
+  status.textContent = 'Importando...';
+  try {
+    const resp = await fetch(`/faturas/${faturaId}/importar-lote/confirmar`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-csrftoken': '{{ csrf_token(request) }}'
+      },
+      body: JSON.stringify({itens: itensPreview, csrf_token: '{{ csrf_token(request) }}'})
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Erro ao importar');
+    status.textContent = `${data.inseridos} inserido(s), ${data.vinculados || 0} vinculado(s), ${data.ignorados || 0} ignorado(s). Redirecionando...`;
+    window.location.href = `/faturas/${faturaId}`;
+  } catch (e) {
+    console.error(e);
+    status.textContent = e.message || 'Falha na importação.';
+    btn.disabled = false;
+  }
+}
+</script>
+{% endblock %}
