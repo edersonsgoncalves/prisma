@@ -594,6 +594,11 @@ async def editar(
     if op.operacoes_transf_rel:
         rel_op = db.query(Operacao).filter(Operacao.operacoes_id == op.operacoes_transf_rel).first()
         if rel_op: old_rel_fat_id = rel_op.operacoes_fatura
+    faturas_para_recalcular = set()
+    if old_fat_id:
+        faturas_para_recalcular.add(old_fat_id)
+    if old_rel_fat_id:
+        faturas_para_recalcular.add(old_rel_fat_id)
 
     old_date = op.operacoes_data_lancamento
     grupo_id = op.operacoes_grupo_id
@@ -673,6 +678,21 @@ async def editar(
                      op.operacoes_grupo_id = f"GAP-{uuid.uuid4().hex[:10]}"
                 o.operacoes_grupo_id = op.operacoes_grupo_id
             
+            # Ajusta fatura em cascata para conta cartão
+            conta_obj_c = db.query(ContaBancaria).filter(ContaBancaria.conta_id == o.operacoes_conta).first()
+            if conta_obj_c and conta_obj_c.tipo_conta == 4:
+                fat_atual_c = db.get(FaturaCartao, o.operacoes_fatura) if o.operacoes_fatura else None
+                if not (fat_atual_c and fat_atual_c.conta_id == o.operacoes_conta):
+                    if o.operacoes_fatura:
+                        faturas_para_recalcular.add(o.operacoes_fatura)
+                    o.operacoes_fatura = get_or_create_fatura(db, o.operacoes_conta, o.operacoes_data_lancamento)
+                if o.operacoes_fatura:
+                    faturas_para_recalcular.add(o.operacoes_fatura)
+            else:
+                if o.operacoes_fatura:
+                    faturas_para_recalcular.add(o.operacoes_fatura)
+                o.operacoes_fatura = None
+
             log_evento(db, "UPDATE", "OPERACAO", o.operacoes_id,
                        f"Editado em cascata: '{descricao}'", sessao.get("id"))
 
@@ -748,7 +768,28 @@ async def editar(
                         if nova_op.operacoes_fatura:
                             recalcular_total_fatura(db, nova_op.operacoes_fatura)
 
+    # Garante vínculo correto com fatura para contas cartão, preservando fatura atual quando já pertence à mesma conta.
+
+    conta_obj = db.query(ContaBancaria).filter(ContaBancaria.conta_id == op.operacoes_conta).first()
+    if conta_obj and conta_obj.tipo_conta == 4:
+        fat_atual = db.get(FaturaCartao, op.operacoes_fatura) if op.operacoes_fatura else None
+        if not (fat_atual and fat_atual.conta_id == op.operacoes_conta):
+            nova_fat = get_or_create_fatura(db, op.operacoes_conta, op.operacoes_data_lancamento)
+            if op.operacoes_fatura and op.operacoes_fatura != nova_fat:
+                faturas_para_recalcular.add(op.operacoes_fatura)
+            op.operacoes_fatura = nova_fat
+        if op.operacoes_fatura:
+            faturas_para_recalcular.add(op.operacoes_fatura)
+    else:
+        if op.operacoes_fatura:
+            faturas_para_recalcular.add(op.operacoes_fatura)
+        op.operacoes_fatura = None
+
     db.commit()
+
+    for f_id in faturas_para_recalcular:
+        if f_id:
+            recalcular_total_fatura(db, f_id)
 
     redirecionar = next_url or request.headers.get("referer") or "/dashboard"
     return RedirectResponse(url=redirecionar, status_code=303)

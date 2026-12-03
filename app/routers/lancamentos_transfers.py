@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.auth import require_login
-from app.models import Operacao, ContaBancaria
+from app.models import Operacao, ContaBancaria, FaturaCartao
 from .lancamentos_utils import log_evento, get_or_create_fatura, recalcular_total_fatura
 
 router = APIRouter(prefix="/lancamentos", tags=["lancamentos"])
@@ -234,7 +234,24 @@ async def editar_transferencia(
 
     detalhes = f"Transferência editada: '{descricao}' R$ {valor_float} de conta {conta} -> {conta_destino}"
 
-    is_pagamento_fatura = int(op.operacoes_tipo) == 0
+    def _resolver_fatura_cartao(op_atual, conta_id, acct_obj):
+        if acct_obj and acct_obj.tipo_conta == 4:
+            fat_atual = None
+            if op_atual.operacoes_fatura:
+                fat_atual = db.get(FaturaCartao, op_atual.operacoes_fatura)
+                if fat_atual and fat_atual.conta_id == conta_id:
+                    faturas_para_recalcular.add(op_atual.operacoes_fatura)
+                    return
+                if op_atual.operacoes_fatura:
+                    faturas_para_recalcular.add(op_atual.operacoes_fatura)
+            nova_fat = get_or_create_fatura(db, conta_id, op_atual.operacoes_data_lancamento)
+            op_atual.operacoes_fatura = nova_fat
+            if nova_fat:
+                faturas_para_recalcular.add(nova_fat)
+        else:
+            if op_atual.operacoes_fatura:
+                faturas_para_recalcular.add(op_atual.operacoes_fatura)
+            op_atual.operacoes_fatura = None
 
     if op_saida:
         op_saida.operacoes_descricao = descricao
@@ -245,19 +262,8 @@ async def editar_transferencia(
         op_saida.operacoes_efetivado = efetivado
         op_saida.operacoes_data_efetivado = dt_efetivado_val
         op_saida.operacoes_projeto = proj_id
-        
-        # Recalcula fatura se a conta de origem for cartão
         acct_saida_obj = db.query(ContaBancaria).filter(ContaBancaria.conta_id == conta).first()
-        if acct_saida_obj and acct_saida_obj.tipo_conta == 4:
-            if is_pagamento_fatura and op_saida.operacoes_fatura:
-                faturas_para_recalcular.add(op_saida.operacoes_fatura)
-            else:
-                op_saida.operacoes_fatura = get_or_create_fatura(db, conta, dt_operacao)
-                if op_saida.operacoes_fatura: faturas_para_recalcular.add(op_saida.operacoes_fatura)
-        else:
-            if op_saida.operacoes_fatura: faturas_para_recalcular.add(op_saida.operacoes_fatura)
-            op_saida.operacoes_fatura = None
-
+        _resolver_fatura_cartao(op_saida, conta, acct_saida_obj)
         log_evento(db, "UPDATE", "OPERACAO", op_saida.operacoes_id, detalhes, sessao.get("id"))
 
     if op_entrada:
@@ -268,19 +274,8 @@ async def editar_transferencia(
         op_entrada.operacoes_efetivado = efetivado
         op_entrada.operacoes_data_efetivado = dt_efetivado_val
         op_entrada.operacoes_projeto = proj_id
-
-        # Recalcula fatura se a conta destino for cartão
         acct_entrada_obj = db.query(ContaBancaria).filter(ContaBancaria.conta_id == conta_destino).first()
-        if acct_entrada_obj and acct_entrada_obj.tipo_conta == 4:
-            if is_pagamento_fatura and op_entrada.operacoes_fatura:
-                faturas_para_recalcular.add(op_entrada.operacoes_fatura)
-            else:
-                op_entrada.operacoes_fatura = get_or_create_fatura(db, conta_destino, dt_operacao)
-                if op_entrada.operacoes_fatura: faturas_para_recalcular.add(op_entrada.operacoes_fatura)
-        else:
-            if op_entrada.operacoes_fatura: faturas_para_recalcular.add(op_entrada.operacoes_fatura)
-            op_entrada.operacoes_fatura = None
-
+        _resolver_fatura_cartao(op_entrada, conta_destino, acct_entrada_obj)
         log_evento(db, "UPDATE", "OPERACAO", op_entrada.operacoes_id, detalhes, sessao.get("id"))
 
     if escopo == "subsequentes":
@@ -312,35 +307,13 @@ async def editar_transferencia(
             if float(s_op.operacoes_valor) < 0:
                 s_op.operacoes_valor = -abs(valor_float)
                 s_op.operacoes_conta = conta
-                # Trata fatura em cascata
                 acct_s = db.query(ContaBancaria).filter(ContaBancaria.conta_id == conta).first()
-                if acct_s and acct_s.tipo_conta == 4:
-                    old_f = s_op.operacoes_fatura
-                    if old_f: faturas_para_recalcular.add(old_f)
-                    if is_pagamento_fatura and s_op.operacoes_fatura:
-                        faturas_para_recalcular.add(s_op.operacoes_fatura)
-                    else:
-                        s_op.operacoes_fatura = get_or_create_fatura(db, conta, s_op.operacoes_data_lancamento)
-                        if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
-                else:
-                    if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
-                    s_op.operacoes_fatura = None
+                _resolver_fatura_cartao(s_op, conta, acct_s)
             else:
                 s_op.operacoes_valor = abs(valor_float)
                 s_op.operacoes_conta = conta_destino
-                # Trata fatura em cascata
                 acct_s = db.query(ContaBancaria).filter(ContaBancaria.conta_id == conta_destino).first()
-                if acct_s and acct_s.tipo_conta == 4:
-                    old_f = s_op.operacoes_fatura
-                    if old_f: faturas_para_recalcular.add(old_f)
-                    if is_pagamento_fatura and s_op.operacoes_fatura:
-                        faturas_para_recalcular.add(s_op.operacoes_fatura)
-                    else:
-                        s_op.operacoes_fatura = get_or_create_fatura(db, conta_destino, s_op.operacoes_data_lancamento)
-                        if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
-                else:
-                    if s_op.operacoes_fatura: faturas_para_recalcular.add(s_op.operacoes_fatura)
-                    s_op.operacoes_fatura = None
+                _resolver_fatura_cartao(s_op, conta_destino, acct_s)
             
             if not s_op.operacoes_grupo_id:
                  if not op.operacoes_grupo_id:
