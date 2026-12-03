@@ -145,7 +145,11 @@ async def detalhe_fatura(
 
     operacoes_todas = (
         db.query(Operacao)
-        .options(joinedload(Operacao.adicional), joinedload(Operacao.transf_rel_obj).joinedload(Operacao.conta))
+        .options(
+            joinedload(Operacao.adicional),
+            joinedload(Operacao.transf_rel_obj).joinedload(Operacao.conta),
+            joinedload(Operacao.categoria_obj),
+        )
         .filter(Operacao.operacoes_fatura == fatura_id, Operacao.operacoes_validacao == 1)
         .order_by(Operacao.operacoes_data_lancamento)
         .all()

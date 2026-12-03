@@ -621,6 +621,7 @@
               </th>
               <th width="80">Data</th>
               <th>Descrição</th>
+              <th>Categoria</th>
               <th class="text-right">Valor</th>
               <th width="80" class="text-right">Ações</th>
             </tr>
@@ -630,7 +631,7 @@
               {% set outer_loop_index = loop.index %}
               {% set portador_obj = ops[0].adicional %}
               <tr class="portador-group-header" onclick="togglePortadorGroup(this, 'group-{{ outer_loop_index }}')">
-                <td colspan="5">
+                <td colspan="6">
                   <div class="flex justify-between items-center w-full">
                     <span>
                       <i class="fas fa-chevron-down portador-chevron"></i>
@@ -672,6 +673,13 @@
                       {% endif %}
                     </div>
                   </div>
+                </td>
+                <td>
+                  {% if op.categoria_obj %}
+                    <span class="badge badge-muted">{{ op.categoria_obj.categorias_nome }}</span>
+                  {% else %}
+                    <span class="text-muted" style="font-size:12px;">—</span>
+                  {% endif %}
                 </td>
                 <td class="text-right font-bold {{ 'text-danger' if op.operacoes_valor < 0 else 'text-success' }}" style="font-family: 'JetBrains Mono', monospace;">
                   {{ formata_moeda(op.operacoes_valor) }}
@@ -731,7 +739,7 @@
               </tr>
               {% endfor %}
             {% else %}
-              <tr><td colspan="5" class="text-center p-10 text-muted">Nenhum lançamento encontrado nesta fatura.</td></tr>
+              <tr><td colspan="6" class="text-center p-10 text-muted">Nenhum lançamento encontrado nesta fatura.</td></tr>
             {% endfor %}
           </tbody>
         </table>
