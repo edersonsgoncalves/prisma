@@ -185,7 +185,7 @@ async def editar_transferencia(
     data: str = Form(...),
     efetivado: int = Form(default=0),
     data_efetivado: Optional[str] = Form(default=None),
-    adicional_id: Optional[int] = Form(default=None),
+    adicional_id: Optional[str] = Form(default=None),
     escopo: str = Form(default="so_este"),
     next_url: Optional[str] = Form(default=None),
     projeto: Optional[str] = Form(default=None),
@@ -216,6 +216,7 @@ async def editar_transferencia(
     valor_limpo = valor.replace(".", "").replace(",", ".")
     valor_float = float(valor_limpo)
     dt_operacao = date.fromisoformat(data)
+    add_id = int(adicional_id) if adicional_id and str(adicional_id).strip() else None
     proj_id = int(projeto) if projeto and str(projeto).strip() and str(projeto) != "-1" else None
     
     # Lógica de Efetivação
@@ -238,7 +239,7 @@ async def editar_transferencia(
         op_saida.operacoes_conta = conta
         op_saida.operacoes_valor = -abs(valor_float)
         op_saida.operacoes_data_lancamento = dt_operacao
-        op_saida.operacoes_adicional_id = adicional_id
+        op_saida.operacoes_adicional_id = add_id
         op_saida.operacoes_efetivado = efetivado
         op_saida.operacoes_data_efetivado = dt_efetivado_val
         op_saida.operacoes_projeto = proj_id
