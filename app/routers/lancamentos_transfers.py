@@ -178,7 +178,8 @@ async def editar_transferencia(
     request: Request,
     op_id: int,
     descricao: str = Form(...),
-    conta: int = Form(alias="conta_origem"),
+    conta_origem: Optional[int] = Form(default=None),
+    conta: Optional[int] = Form(default=None),
     conta_destino: int = Form(...),
     valor: str = Form(...),
     data: str = Form(...),
@@ -192,6 +193,10 @@ async def editar_transferencia(
     sessao: dict = Depends(require_login),
 ):
     """Edita o par de operações de uma transferência (saída + entrada espelho)."""
+    conta = conta_origem if conta_origem is not None else conta
+    if conta is None:
+        redirecionar = next_url or request.headers.get("referer") or "/dashboard"
+        return RedirectResponse(url=redirecionar, status_code=303)
     op = db.query(Operacao).filter(Operacao.operacoes_id == op_id).first()
     if not op:
         redirecionar = next_url or request.headers.get("referer") or "/dashboard"
