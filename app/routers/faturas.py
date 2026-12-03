@@ -795,6 +795,11 @@ async def importar_lote_preview(
         if a.cartao_final:
             mapa_adicional[str(a.cartao_final).strip()] = a.adicional_id
 
+    existentes = db.query(Operacao).filter(
+        Operacao.operacoes_fatura == fatura.fatura_id,
+        Operacao.operacoes_validacao == 1,
+    ).all()
+
     itens = []
     erros = []
     for idx, r in enumerate(registros, start=1):
@@ -835,6 +840,33 @@ async def importar_lote_preview(
             continue
 
         sinal = -1 if tipo == 3 else 1
+        valor_assinado = float(abs(valor) * sinal)
+
+        # Detecção de duplicidade contra lançamentos existentes da fatura
+        dup_status = "novo"
+        dup_match = None
+        for ex in existentes:
+            ex_val = float(ex.operacoes_valor or 0)
+            ex_dt = ex.operacoes_data_lancamento
+            ex_tipo = int(ex.operacoes_tipo or 0)
+            mesma_data = ex_dt == dt
+            mesmo_valor = abs(ex_val - valor_assinado) < 0.01
+            mesmo_tipo = ex_tipo == tipo
+            desc_ex = (ex.operacoes_descricao or "").strip().lower()
+            desc_novo = desc.strip().lower()
+            mesma_desc = desc_ex == desc_novo
+            if mesma_data and mesmo_valor and mesmo_tipo and mesma_desc:
+                dup_status = "duplicado"
+                dup_match = ex
+                break
+            if mesma_data and mesmo_valor and mesmo_tipo:
+                dup_status = "possivel_duplicado"
+                dup_match = ex
+            elif mesmo_valor and mesmo_tipo and abs((ex_dt - dt).days) <= 2 and dup_status != "possivel_duplicado":
+                dup_status = "possivel_duplicado"
+                dup_match = ex
+
+        acao = "ignorar" if dup_status in ("duplicado", "possivel_duplicado") else "inserir"
         itens.append({
             "linha": idx,
             "data": dt.isoformat(),
@@ -845,7 +877,11 @@ async def importar_lote_preview(
             "adicional_id": adicional_id,
             "efetivado": 1 if efetivado else 0,
             "categoria_id": categoria_id,
-            "valor_assinado": float(abs(valor) * sinal),
+            "valor_assinado": valor_assinado,
+            "dup_status": dup_status,
+            "dup_operacao_id": dup_match.operacoes_id if dup_match else None,
+            "dup_descricao": dup_match.operacoes_descricao if dup_match else None,
+            "acao": acao,
         })
 
     return JSONResponse({"total_lido": len(registros), "total_validos": len(itens), "erros": erros, "itens": itens[:500], "truncado": len(itens) > 500})
@@ -867,8 +903,18 @@ async def importar_lote_confirmar(
         raise HTTPException(status_code=400, detail="Nenhum item para importar.")
 
     inseridos = 0
+    ignorados = 0
+    vinculados = 0
     for item in itens:
         try:
+            acao = str(item.get("acao") or "inserir").lower()
+            if acao in ("ignorar", "skip"):
+                ignorados += 1
+                continue
+            if acao in ("vincular", "link"):
+                vinculados += 1
+                continue
+
             dt = date.fromisoformat(str(item.get("data")))
             desc = str(item.get("descricao") or "").strip()
             valor = Decimal(str(item.get("valor")))
@@ -904,11 +950,11 @@ async def importar_lote_confirmar(
         except Exception:
             continue
 
-    if inseridos:
-        if int(fatura.fechado or 0) == 1:
+    if inseridos or vinculados:
+        if inseridos and int(fatura.fechado or 0) == 1:
             fatura.fechado = 0
             log_evento(db, "UPDATE", "FATURA", fatura.fatura_id, "Fatura reaberta automaticamente por importação em lote.", sessao.get("id"))
-        log_evento(db, "INSERT", "FATURA_IMPORTACAO_LOTE", fatura.fatura_id, f"Importação em lote: {inseridos} lançamento(s)", sessao.get("id"))
+        log_evento(db, "INSERT", "FATURA_IMPORTACAO_LOTE", fatura.fatura_id, f"Importação em lote: {inseridos} inserido(s), {vinculados} vinculado(s), {ignorados} ignorado(s)", sessao.get("id"))
     db.commit()
     recalcular_total_fatura(db, fatura.fatura_id)
-    return JSONResponse({"ok": True, "inseridos": inseridos, "fatura_id": fatura.fatura_id})
+    return JSONResponse({"ok": True, "inseridos": inseridos, "vinculados": vinculados, "ignorados": ignorados, "fatura_id": fatura.fatura_id})

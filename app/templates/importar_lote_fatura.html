@@ -35,11 +35,11 @@
     <table class="table" style="width:100%; font-size:13px;">
       <thead>
         <tr>
-          <th>Linha</th><th>Data</th><th>Descrição</th><th>Valor</th><th>Tipo</th><th>Parcela</th><th>Efet.</th><th>Status</th>
+          <th>Linha</th><th>Data</th><th>Descrição</th><th>Valor</th><th>Tipo</th><th>Duplicidade</th><th>Ação</th>
         </tr>
       </thead>
       <tbody id="previewBody">
-        <tr><td colspan="8" class="text-muted">Nenhum arquivo processado.</td></tr>
+        <tr><td colspan="7" class="text-muted">Nenhum arquivo processado.</td></tr>
       </tbody>
     </table>
   </div>
@@ -86,34 +86,51 @@ async function enviarPreview() {
   }
 }
 
+function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
 function renderPreview(data) {
   const body = document.getElementById('previewBody');
   const resumo = document.getElementById('resumoLote');
   const itens = data.itens || [];
   const erros = data.erros || [];
-  resumo.textContent = `${data.total_validos || 0} válido(s) de ${data.total_lido || 0} lido(s)`;
+  const dups = itens.filter(i => i.dup_status && i.dup_status !== 'novo').length;
+  resumo.textContent = `${data.total_validos || 0} válido(s) de ${data.total_lido || 0} lido(s)${dups ? ` — ${dups} possível(is) duplicidade(s)` : ''}`;
   const linhas = [];
-  for (const it of itens) {
+  itensPreview = itens;
+  for (let i = 0; i < itens.length; i++) {
+    const it = itens[i];
     const tipo = it.tipo == 1 ? 'Receita' : 'Despesa';
     const sinal = it.tipo == 3 ? '-' : '+';
+    const dup = it.dup_status || 'novo';
+    let dupLabel = '<span style="color:var(--success);">Novo</span>';
+    if (dup === 'duplicado') dupLabel = `<span style="color:var(--danger);">Duplicado${it.dup_operacao_id ? ` #${it.dup_operacao_id}` : ''}</span>`;
+    if (dup === 'possivel_duplicado') dupLabel = `<span style="color:#f59e0b;">Possível duplicado${it.dup_operacao_id ? ` #${it.dup_operacao_id}` : ''}</span>`;
+    const dupDesc = it.dup_descricao ? `<div class="text-muted" style="font-size:11px;">Existente: ${esc(it.dup_descricao)}</div>` : '';
+    const acao = it.acao || (dup === 'novo' ? 'inserir' : 'ignorar');
+    it.acao = acao;
     linhas.push(`<tr>
       <td>${it.linha}</td>
-      <td>${it.data}</td>
-      <td>${it.descricao}</td>
+      <td>${esc(it.data)}</td>
+      <td>${esc(it.descricao)}${dupDesc}</td>
       <td>${sinal} ${fmtMoeda(it.valor)}</td>
       <td>${tipo}</td>
-      <td>${it.parcela || ''}</td>
-      <td>${it.efetivado ? 'Sim' : 'Não'}</td>
-      <td style="color:var(--success);">OK</td>
+      <td>${dupLabel}</td>
+      <td>
+        <select class="form-control" style="font-size:12px; padding:4px 6px;" onchange="itensPreview[${i}].acao=this.value">
+          <option value="inserir" ${acao==='inserir'?'selected':''}>Inserir</option>
+          <option value="ignorar" ${acao==='ignorar'?'selected':''}>Ignorar</option>
+          <option value="vincular" ${acao==='vincular'?'selected':''}>Vincular/Ignorar</option>
+        </select>
+      </td>
     </tr>`);
   }
   for (const er of erros) {
     linhas.push(`<tr>
-      <td>${er.linha}</td><td colspan="6" class="text-muted">${(er.erros||[]).join(', ')}</td>
+      <td>${er.linha}</td><td colspan="5" class="text-muted">${esc((er.erros||[]).join(', '))}</td>
       <td style="color:var(--danger);">Erro</td>
     </tr>`);
   }
-  body.innerHTML = linhas.length ? linhas.join('') : '<tr><td colspan="8" class="text-muted">Nenhum registro válido.</td></tr>';
+  body.innerHTML = linhas.length ? linhas.join('') : '<tr><td colspan="7" class="text-muted">Nenhum registro válido.</td></tr>';
 }
 
 async function confirmarImportacao() {
@@ -133,7 +150,7 @@ async function confirmarImportacao() {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || 'Erro ao importar');
-    status.textContent = `${data.inseridos} lançamento(s) importado(s). Redirecionando...`;
+    status.textContent = `${data.inseridos} inserido(s), ${data.vinculados || 0} vinculado(s), ${data.ignorados || 0} ignorado(s). Redirecionando...`;
     window.location.href = `/faturas/${faturaId}`;
   } catch (e) {
     console.error(e);
