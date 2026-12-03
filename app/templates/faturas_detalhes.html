@@ -1107,7 +1107,14 @@
 
     <form id="formEditarOpRD" action="" method="post" style="display:none">
   <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
-      <input type="hidden" name="conta" id="edit_conta">
+      <div class="form-group" id="edit_conta_group" style="display:none">
+        <label class="form-label">Conta de Origem</label>
+        <select name="conta" id="edit_conta" class="form-control">
+          {% for c in contas_todas %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          {% endfor %}
+        </select>
+      </div>
       <div class="form-group">
         <label class="form-label">Descrição</label>
         <input type="text" name="descricao" id="edit_desc" class="form-control" required>
@@ -1588,13 +1595,18 @@ function fillEditForm(data, actionUrl) {
   if (isTransf) {
     if (radioTransf) radioTransf.checked = true;
     document.getElementById('edit_cat_group').style.display = 'none';
+    document.getElementById('edit_conta_group').style.display = 'block';
     document.getElementById('edit_conta_destino_group').style.display = 'block';
     document.getElementById('edit_tipo_group').style.display = 'none';
     setVal('edit_conta_destino', data.conta_destino);
+    if (actionUrl && actionUrl.startsWith('/lancamentos/editar/')) {
+      form.action = `/lancamentos/editar-transferencia/${data.id}`;
+    }
   } else {
     if (data.tipo == 1 && radioReceita) radioReceita.checked = true;
     else if (radioDespesa) radioDespesa.checked = true;
     document.getElementById('edit_cat_group').style.display = 'block';
+    document.getElementById('edit_conta_group').style.display = 'none';
     document.getElementById('edit_conta_destino_group').style.display = 'none';
     document.getElementById('edit_tipo_group').style.display = 'block';
     setVal('edit_cat', data.categoria);
