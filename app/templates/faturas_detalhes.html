@@ -521,6 +521,7 @@
       <div class="flex flex-col gap-2 mt-4">
         {% if not fatura.fechado %}
           <button class="btn btn-outline btn-sm w-full" style="background-color: var(--primary-light); color: var(--primary);" onclick="openModal('modalAdicionarPagamento')">Lançar pagamento</button>
+          <a href="/faturas/{{ fatura.fatura_id }}/importar-lote" class="btn btn-outline btn-sm w-full text-center">Importar lote</a>
           <a href="/faturas/{{ fatura.fatura_id }}/fechar" class="btn btn-outline btn-sm w-full text-center">Fechar fatura</a>
           {% if request.query_params.get('erro') == 'conciliacao' %}
             <div class="alert alert-danger">
@@ -530,6 +531,7 @@
             </div>
           {% endif %}
         {% else %}
+          <a href="/faturas/{{ fatura.fatura_id }}/importar-lote" class="btn btn-outline btn-sm w-full text-center">Importar lote</a>
           <a href="/faturas/{{ fatura.fatura_id }}/reabrir" class="btn btn-outline btn-sm w-full btn-danger text-center">Reabrir Fatura</a>
         {% endif %}
       </div>

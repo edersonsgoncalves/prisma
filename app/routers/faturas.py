@@ -1,14 +1,17 @@
 """routers/faturas.py — Faturas de cartão de crédito."""
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from datetime import date, datetime
 from dateutil.relativedelta import relativedelta
-from fastapi import APIRouter, Request, Depends, Query, Form
+from fastapi import APIRouter, Request, Depends, Query, Form, UploadFile, File, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from app.templates import templates
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import extract, func, inspect,select
+import csv
+import io
+import json
 
 from app.database import get_db
 from app.auth import require_login
@@ -654,3 +657,258 @@ async def converter_em_transferencia(
         recalcular_total_fatura(db, f_id)
 
     return RedirectResponse(url=f"/faturas/{op.operacoes_fatura}", status_code=303)
+
+
+def _parse_valor_lote(raw):
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    s = s.replace("R$", "").replace(" ", "")
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return Decimal(s)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _parse_data_lote(raw):
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _parse_int_lote(raw):
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    try:
+        return int(float(s))
+    except ValueError:
+        return None
+
+
+def _ler_lote_arquivo(filename: str, content: bytes):
+    nome = (filename or "").lower()
+    texto = content.decode("utf-8-sig")
+    registros = []
+
+    if nome.endswith(".json"):
+        dados = json.loads(texto)
+        if isinstance(dados, dict):
+            dados = dados.get("items") or dados.get("lancamentos") or dados.get("registros") or []
+        if not isinstance(dados, list):
+            raise ValueError("JSON deve ser uma lista de objetos ou conter items/lancamentos/registros.")
+        for i, item in enumerate(dados, start=1):
+            if not isinstance(item, dict):
+                raise ValueError(f"Linha {i}: item JSON inválido.")
+            registros.append(item)
+        return registros
+
+    # CSV / TXT
+    delim = ","
+    try:
+        sample = texto[:4096]
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        delim = dialect.delimiter
+    except Exception:
+        if ";" in texto.splitlines()[0] if texto.splitlines() else "":
+            delim = ";"
+
+    reader = csv.DictReader(io.StringIO(texto), delimiter=delim)
+    for row in reader:
+        normalizado = {}
+        for k, v in (row or {}).items():
+            if k is None:
+                continue
+            chave = str(k).strip().lower().replace(" ", "_")
+            normalizado[chave] = v
+        registros.append(normalizado)
+    return registros
+
+
+@router.get("/{fatura_id}/importar-lote", response_class=HTMLResponse)
+async def importar_lote_fatura_page(
+    fatura_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    sessao=Depends(require_login),
+):
+    fatura = db.query(FaturaCartao).options(joinedload(FaturaCartao.cartao)).filter(FaturaCartao.fatura_id == fatura_id).first()
+    if not fatura:
+        return RedirectResponse(url="/faturas", status_code=303)
+    categorias = db.query(Categoria).order_by(
+        func.coalesce(Categoria.categorias_pai_id, Categoria.categorias_id),
+        Categoria.categorias_pai_id.isnot(None),
+        Categoria.categorias_nome
+    ).all()
+    adicionais = db.query(CartaoAdicional).filter(CartaoAdicional.conta_id == fatura.conta_id).order_by(CartaoAdicional.adicional_nome).all()
+    return templates.TemplateResponse("importar_lote_fatura.html", {
+        "request": request,
+        "sessao": sessao,
+        "fatura": fatura,
+        "categorias": categorias,
+        "adicionais": adicionais,
+    })
+
+
+@router.post("/{fatura_id}/importar-lote/preview")
+async def importar_lote_preview(
+    fatura_id: int,
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    sessao=Depends(require_login),
+):
+    fatura = db.query(FaturaCartao).filter(FaturaCartao.fatura_id == fatura_id).first()
+    if not fatura:
+        raise HTTPException(status_code=404, detail="Fatura não encontrada.")
+    conteudo = await arquivo.read()
+    if len(conteudo) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Arquivo excede 2MB.")
+    try:
+        registros = _ler_lote_arquivo(arquivo.filename or "", conteudo)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Arquivo inválido: {e}")
+
+    adicionais = db.query(CartaoAdicional).filter(CartaoAdicional.conta_id == fatura.conta_id).all()
+    mapa_adicional = {}
+    for a in adicionais:
+        if a.adicional_nome:
+            mapa_adicional[a.adicional_nome.strip().lower()] = a.adicional_id
+        if a.cartao_final:
+            mapa_adicional[str(a.cartao_final).strip()] = a.adicional_id
+
+    itens = []
+    erros = []
+    for idx, r in enumerate(registros, start=1):
+        get = lambda *keys: next((r.get(k) for k in keys if r.get(k) not in (None, "")), None)
+        data_raw = get("data", "date", "data_lancamento", "operacoes_data_lancamento")
+        desc_raw = get("descricao", "description", "historico", "memo", "operacoes_descricao")
+        valor_raw = get("valor", "value", "amount", "operacoes_valor")
+        tipo_raw = get("tipo", "type", "operacoes_tipo")
+        parcela_raw = get("parcela", "parcelas", "operacoes_parcela")
+        adicional_raw = get("adicional", "adicional_nome", "cartao_final", "operacoes_adicional_id")
+        efetivado_raw = get("efetivado", "conciliado", "operacoes_efetivado")
+        categoria_raw = get("categoria", "categoria_id", "operacoes_categoria")
+
+        dt = _parse_data_lote(data_raw)
+        desc = str(desc_raw).strip() if desc_raw is not None else ""
+        valor = _parse_valor_lote(valor_raw)
+        tipo = _parse_int_lote(tipo_raw)
+        if tipo not in (1, 3):
+            tipo = 3
+        parcela = str(parcela_raw).strip() if parcela_raw not in (None, "") else None
+        efetivado = str(efetivado_raw).strip().lower() in ("1", "true", "sim", "yes", "y")
+        categoria_id = _parse_int_lote(categoria_raw)
+
+        adicional_id = _parse_int_lote(adicional_raw)
+        if adicional_id is None and adicional_raw not in (None, ""):
+            chave = str(adicional_raw).strip().lower()
+            adicional_id = mapa_adicional.get(chave) or mapa_adicional.get(str(adicional_raw).strip())
+
+        row_erros = []
+        if not dt:
+            row_erros.append("data inválida")
+        if not desc:
+            row_erros.append("descrição obrigatória")
+        if valor is None or valor == 0:
+            row_erros.append("valor inválido")
+        if row_erros:
+            erros.append({"linha": idx, "erros": row_erros})
+            continue
+
+        sinal = -1 if tipo == 3 else 1
+        itens.append({
+            "linha": idx,
+            "data": dt.isoformat(),
+            "descricao": desc,
+            "valor": float(abs(valor)),
+            "tipo": tipo,
+            "parcela": parcela,
+            "adicional_id": adicional_id,
+            "efetivado": 1 if efetivado else 0,
+            "categoria_id": categoria_id,
+            "valor_assinado": float(abs(valor) * sinal),
+        })
+
+    return JSONResponse({"total_lido": len(registros), "total_validos": len(itens), "erros": erros, "itens": itens[:500], "truncado": len(itens) > 500})
+
+
+@router.post("/{fatura_id}/importar-lote/confirmar")
+async def importar_lote_confirmar(
+    fatura_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    sessao=Depends(require_login),
+):
+    fatura = db.query(FaturaCartao).filter(FaturaCartao.fatura_id == fatura_id).first()
+    if not fatura:
+        raise HTTPException(status_code=404, detail="Fatura não encontrada.")
+    body = await request.json()
+    itens = body.get("itens") if isinstance(body, dict) else body
+    if not isinstance(itens, list) or not itens:
+        raise HTTPException(status_code=400, detail="Nenhum item para importar.")
+
+    inseridos = 0
+    for item in itens:
+        try:
+            dt = date.fromisoformat(str(item.get("data")))
+            desc = str(item.get("descricao") or "").strip()
+            valor = Decimal(str(item.get("valor")))
+            tipo = int(item.get("tipo") or 3)
+            if tipo not in (1, 3):
+                tipo = 3
+            if not desc or valor == 0:
+                continue
+            valor_final = -abs(valor) if tipo == 3 else abs(valor)
+            adicional_id = item.get("adicional_id")
+            adicional_id = int(adicional_id) if adicional_id not in (None, "", 0, "0") else None
+            categoria_id = item.get("categoria_id")
+            categoria_id = int(categoria_id) if categoria_id not in (None, "", 0, "0") else None
+            parcela = item.get("parcela") or None
+            efetivado = 1 if str(item.get("efetivado", 0)).lower() in ("1", "true", "sim") else 0
+
+            op = Operacao(
+                operacoes_data_lancamento=dt,
+                operacoes_descricao=desc,
+                operacoes_conta=fatura.conta_id,
+                operacoes_valor=valor_final,
+                operacoes_tipo=tipo,
+                operacoes_fatura=fatura.fatura_id,
+                operacoes_validacao=1,
+                operacoes_efetivado=efetivado,
+                operacoes_data_efetivado=datetime.now() if efetivado else None,
+                operacoes_adicional_id=adicional_id,
+                operacoes_categoria=categoria_id,
+                operacoes_parcela=parcela,
+            )
+            db.add(op)
+            inseridos += 1
+        except Exception:
+            continue
+
+    if inseridos:
+        if int(fatura.fechado or 0) == 1:
+            fatura.fechado = 0
+            log_evento(db, "UPDATE", "FATURA", fatura.fatura_id, "Fatura reaberta automaticamente por importação em lote.", sessao.get("id"))
+        log_evento(db, "INSERT", "FATURA_IMPORTACAO_LOTE", fatura.fatura_id, f"Importação em lote: {inseridos} lançamento(s)", sessao.get("id"))
+    db.commit()
+    recalcular_total_fatura(db, fatura.fatura_id)
+    return JSONResponse({"ok": True, "inseridos": inseridos, "fatura_id": fatura.fatura_id})
