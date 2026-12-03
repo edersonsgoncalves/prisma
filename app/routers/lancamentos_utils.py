@@ -45,6 +45,23 @@ def get_or_create_fatura(db: Session, cartao_id: int, data_original: date) -> in
     if fatura:
         return fatura.fatura_id
 
+    # Evita duplicar fatura do mesmo mês quando já existe fatura fechada.
+    fatura_existente = db.query(FaturaCartao).filter(
+        FaturaCartao.conta_id == cartao_id,
+        FaturaCartao.mes_referencia == data_ref,
+    ).order_by(FaturaCartao.fechado.asc(), FaturaCartao.fatura_id.desc()).first()
+    if fatura_existente:
+        if int(fatura_existente.fechado or 0) == 1:
+            fatura_existente.fechado = 0
+            log_evento(
+                db,
+                "UPDATE",
+                "FATURA",
+                fatura_existente.fatura_id,
+                f"Fatura reaberta automaticamente por alteração de lançamento ({data_ref.strftime('%m/%Y')}).",
+            )
+        return fatura_existente.fatura_id
+
     ultimo_dia_mes = monthrange(ano_ref, mes_ref)[1]
     dia_vencimento_ajustado = max(1, min(dia_vencimento, ultimo_dia_mes))
     dia_fechamento_ajustado = max(1, min(dia_fechamento, ultimo_dia_mes))
