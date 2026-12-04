@@ -49,7 +49,7 @@ async def listar_faturas(
         .all()
     )
     return templates.TemplateResponse("faturas.html", {
-        "request": request, "sessao": sessao, "faturas": faturas,
+        "request": request, "sessao": sessao, "faturas": faturas, "hoje": date.today(),
     })
 
 @router.get("/{fatura_id}", response_class=HTMLResponse)
