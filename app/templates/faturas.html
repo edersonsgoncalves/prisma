@@ -175,18 +175,34 @@
     </div>
 
     <div class="faturas-list">
-      {% set ns = namespace(tem_fechadas=false) %}
-      
+      {% set ns = namespace(tem_fechadas=false, abertas=[], principal_id=None) %}
       {% for fatura in faturas_do_cartao %}
         {% if not fatura.fechado %}
+          {% set ns.abertas = ns.abertas + [fatura] %}
+        {% else %}
+          {% set ns.tem_fechadas = true %}
+        {% endif %}
+      {% endfor %}
+
+      {% if ns.abertas %}
+        {% set abertas_asc = ns.abertas | sort(attribute='data_vencimento') %}
+        {% set ns_principal = namespace(id=None) %}
+        {% for f in abertas_asc %}
+          {% if ns_principal.id is none and f.data_vencimento and f.data_vencimento >= hoje %}
+            {% set ns_principal.id = f.fatura_id %}
+          {% endif %}
+        {% endfor %}
+        {% if ns_principal.id is none %}
+          {% set ns_principal.id = abertas_asc[0].fatura_id %}
+        {% endif %}
+
+        {% for fatura in abertas_asc %}
+          {% if fatura.fatura_id == ns_principal.id %}
           <a href="/faturas/{{ fatura.fatura_id }}" class="fatura-card-item">
             <div class="status-indicator indicador-aberta"></div>
             <div class="fatura-info">
               <div class="data-container">
                 <div class="dia-venc">{{ mostra_data(fatura.data_vencimento).split('/')[0] }}<br/>{{ mostra_data(fatura.data_vencimento).split('/')[1] }}</div>
-                <!-- <div>
-                  <div class="mes-venc">{{ mostra_data(fatura.data_vencimento).split('/')[1] }}</div>
-                </div> -->
                 <div class="text-muted" style="font-size: 10px;">Vencimento</div>
               </div>
               <div class="valor-fatura">
@@ -195,10 +211,25 @@
               </div>
             </div>
           </a>
-        {% else %}
-          {% set ns.tem_fechadas = true %}
+          {% endif %}
+        {% endfor %}
+
+        {% if abertas_asc|length > 1 %}
+          <div style="margin-top:4px;">
+            <label class="text-muted" style="font-size:11px; display:block; margin-bottom:6px;">Outras faturas abertas/futuras</label>
+            <select class="form-control form-control-sm" onchange="if(this.value) window.location.href='/faturas/' + this.value">
+              <option value="">Selecionar fatura...</option>
+              {% for fatura in abertas_asc %}
+                {% if fatura.fatura_id != ns_principal.id %}
+                  <option value="{{ fatura.fatura_id }}">
+                    {{ mostra_data(fatura.data_vencimento) }} — {{ formata_moeda(fatura.valor_total) }}
+                  </option>
+                {% endif %}
+              {% endfor %}
+            </select>
+          </div>
         {% endif %}
-      {% endfor %}
+      {% endif %}
 
       {% if ns.tem_fechadas %}
       <div id="container-fechadas-{{ loop.index }}" class="faturas-fechadas-container">
