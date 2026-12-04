@@ -10,7 +10,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
     gap: 24px;
-    align-items: start;
+    align-items: stretch;
   }
 
   /* Card do Grupo (Estilo Identidade Prisma) */
@@ -21,6 +21,8 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    height: 100%;
+    min-height: 260px;
   }
 
   .grupo-header {
@@ -56,6 +58,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    flex: 1;
   }
 
   /* Card da Fatura Individual (Estilo Identidade Prisma) */
