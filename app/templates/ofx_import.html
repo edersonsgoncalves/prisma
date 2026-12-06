@@ -502,11 +502,13 @@ function defaultTipoOperacao(ofxTipo) {
 }
 function tipoOperacaoLabel(v) {
   if (v === 4) return 'Transferência';
+  if (v === 2) return 'Investimento';
   if (v === 1) return 'Receita';
   return 'Despesa';
 }
-function contasDestinoOptions(selectedId) {
+function contasDestinoOptions(selectedId, ofxTipo) {
   const origem = contaId ? parseInt(contaId) : null;
+  const placeholder = ofxTipo === 'C' ? 'Conta origem...' : 'Conta destino...';
   const grupos = [
     { label: 'Contas Correntes', tipos: [1] },
     { label: 'Dinheiro', tipos: [2] },
@@ -514,7 +516,7 @@ function contasDestinoOptions(selectedId) {
     { label: 'Investimentos', tipos: [5] },
     { label: 'Cartões', tipos: [4] },
   ];
-  let html = '<option value="">Conta destino...</option>';
+  let html = `<option value="">${placeholder}</option>`;
   for (const g of grupos) {
     const itens = CONTAS_OFX.filter(c => g.tipos.includes(parseInt(c.tipo, 10)) && !(origem && c.id === origem));
     if (!itens.length) continue;
@@ -854,11 +856,22 @@ function buildRevisao() {
     else if (['MATCH_FORTE','MATCH_FRACO'].includes(t.classificacao))    { match++;  t.acao = 'efetivar'; }
     else                                                                  { novo++;   t.acao = 'inserir'; }
 
-    // Sugestão automática de transferência para novos lançamentos
-    if (t.classificacao === 'NOVO' && t.sugestaoTransferencia && !t._sugestaoAplicada) {
-      t.tipo_operacao = 4;
-      if (t.sugestaoTransferencia.conta_destino) t.conta_destino = t.sugestaoTransferencia.conta_destino;
-      t._sugestaoAplicada = true;
+    // Sugestão automática de tipo/transferência para novos lançamentos
+    if (t.classificacao === 'NOVO' && !t._sugestaoAplicada) {
+      if (t.sugestaoTransferencia) {
+        t.tipo_operacao = 4;
+        if (t.sugestaoTransferencia.conta_destino) t.conta_destino = t.sugestaoTransferencia.conta_destino;
+        t._sugestaoAplicada = true;
+      } else if (t.sugestaoTipo && t.sugestaoTipo.tipo_operacao) {
+        // Não força transferência por texto sem destino (evita bloqueio na confirmação)
+        if (t.sugestaoTipo.tipo_operacao === 4) {
+          t._sugestaoTipoMotivo = t.sugestaoTipo.motivo || '';
+        } else {
+          t.tipo_operacao = t.sugestaoTipo.tipo_operacao;
+          t._sugestaoTipoMotivo = t.sugestaoTipo.motivo || '';
+          t._sugestaoAplicada = true;
+        }
+      }
     }
 
     return buildRow(t, i, isDup);
@@ -908,13 +921,19 @@ function buildRow(t, i, isDup) {
   const destSel = `
     <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto; margin-top:4px; ${(podeClassificar && parseInt(t.tipo_operacao,10)===4) ? '' : 'display:none;'}"
             onchange="setContaDestino(${i}, this.value)" title="Conta de destino/origem">
-      ${contasDestinoOptions(t.conta_destino)}
+      ${contasDestinoOptions(t.conta_destino, t.tipo)}
     </select>`;
 
   const isIgnored = t.acao === 'ignorar';
-  const sugestaoHint = (t.sugestaoTransferencia && t.classificacao === 'NOVO')
-    ? `<div style="margin-top:4px; font-size:10px; color:#a5b4fc;">Sugestão: possível transferência${t.sugestaoTransferencia.motivo ? ` (${esc(t.sugestaoTransferencia.motivo)})` : ''}</div>`
-    : '';
+  let sugestaoHint = '';
+  if (t.classificacao === 'NOVO' && t.sugestaoTransferencia) {
+    sugestaoHint = `<div style="margin-top:4px; font-size:10px; color:#a5b4fc;">Sugestão: possível transferência${t.sugestaoTransferencia.motivo ? ` (${esc(t.sugestaoTransferencia.motivo)})` : ''}</div>`;
+  } else if (t.classificacao === 'NOVO' && t.sugestaoTipo) {
+    const nomeTipo = t.sugestaoTipo.tipo_operacao === 2 ? 'investimento' : (t.sugestaoTipo.tipo_operacao === 4 ? 'transferência' : '');
+    if (nomeTipo) {
+      sugestaoHint = `<div style="margin-top:4px; font-size:10px; color:#a5b4fc;">Sugestão: ${nomeTipo}${t.sugestaoTipo.motivo ? ` (${esc(t.sugestaoTipo.motivo)})` : ''}</div>`;
+    }
+  }
   return `<tr id="tr-${i}" ${isDup ? 'class="tr-duplicada"' : ''} style="${isDup ? 'display:none;' : ''} ${isIgnored && !isDup ? 'opacity:0.45; filter:grayscale(100%);' : ''} transition: opacity 0.2s, filter 0.2s;">
     <td style="padding:8px 12px;">
       <input type="checkbox" class="row-ck" data-i="${i}"
