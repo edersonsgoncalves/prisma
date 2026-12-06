@@ -550,7 +550,7 @@
         <label class="form-label">Conta</label>
         <select name="conta" class="form-control" required>
           {% for c in contas_todas %}
-          <option value="{{ c.conta_id }}" {{ 'selected' if conta_id == c.conta_id }}>{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}" {{ 'selected' if conta_id and (conta_id == c.conta_id or conta_id|string == c.conta_id|string) }}>{{ c.nome_conta }}</option>
           {% endfor %}
         </select>
       </div>
@@ -714,7 +714,7 @@
         <label class="form-label">Conta de Origem (Saída)</label>
         <select name="conta" class="form-control" required>
           {% for a in contas_todas %}
-          <option value="{{ a.conta_id }}">{{ a.nome_conta }}</option>
+          <option value="{{ a.conta_id }}" {{ 'selected' if conta_id and (conta_id == a.conta_id or conta_id|string == a.conta_id|string) }}>{{ a.nome_conta }}</option>
           {% endfor %}
         </select>
       </div>
@@ -990,17 +990,53 @@
         <div class="form-group">
           <label class="form-label">Conta Origem</label>
           <select name="conta_origem" id="edit_transf_origem" class="form-control" required>
-            {% for c in contas_todas %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
-            {% endfor %}
+            <option value="">Selecione...</option>
+            <optgroup label="Contas Correntes">
+              {% for c in contas_todas if c.tipo_conta == 1 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Dinheiro">
+              {% for c in contas_todas if c.tipo_conta == 2 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Financeiro">
+              {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Investimentos">
+              {% for c in contas_todas if c.tipo_conta == 5 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
           </select>
         </div>
         <div class="form-group">
           <label class="form-label">Conta Destino</label>
           <select name="conta_destino" id="edit_transf_destino" class="form-control" required>
-            {% for c in contas_todas %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
-            {% endfor %}
+            <option value="">Selecione...</option>
+            <optgroup label="Contas Correntes">
+              {% for c in contas_todas if c.tipo_conta == 1 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Dinheiro">
+              {% for c in contas_todas if c.tipo_conta == 2 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Financeiro">
+              {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Investimentos">
+              {% for c in contas_todas if c.tipo_conta == 5 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
           </select>
         </div>
       </div>
@@ -1096,23 +1132,32 @@
           <input type="date" name="data" id="edit_pf_data" class="form-control" required>
         </div>
       </div>
-      <div class="form-grid-2">
-        <div class="form-group">
-          <label class="form-label">Conta Origem (Pagadora)</label>
-          <select name="conta_origem" id="edit_pf_origem" class="form-control" required>
-            {% for c in contas_todas %}
+      <input type="hidden" name="conta_destino" id="edit_pf_destino">
+      <div class="form-group">
+        <label class="form-label">Conta Origem (Pagadora)</label>
+        <select name="conta_origem" id="edit_pf_origem" class="form-control" required>
+          <option value="">Selecione...</option>
+          <optgroup label="Contas Correntes">
+            {% for c in contas_todas if c.tipo_conta == 1 %}
             <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
             {% endfor %}
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Conta Destino (Cartão)</label>
-          <select name="conta_destino" id="edit_pf_destino" class="form-control" required>
-            {% for c in contas_todas if c.tipo_conta == 4 %}
+          </optgroup>
+          <optgroup label="Dinheiro">
+            {% for c in contas_todas if c.tipo_conta == 2 %}
             <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
             {% endfor %}
-          </select>
-        </div>
+          </optgroup>
+          <optgroup label="Financeiro">
+            {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Investimentos">
+            {% for c in contas_todas if c.tipo_conta == 5 %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+        </select>
       </div>
       <div class="form-group">
         <label class="form-label">Status</label>
@@ -1389,7 +1434,7 @@
       const resp = await fetch(`/lancamentos/editar/${id}`);
       const data = await resp.json();
 
-      form.action = `/lancamentos/editar-pagamento-fatura/${id}`;
+      form.action = `/lancamentos/editar-transferencia/${id}`;
       document.getElementById('edit_pf_desc').value = data.descricao || '';
       document.getElementById('edit_pf_valor').value = parseFloat(data.valor).toLocaleString('pt-BR', {minimumFractionDigits: 2});
       document.getElementById('edit_pf_data').value = data.data || '';

@@ -1125,9 +1125,27 @@
       <div class="form-group" id="edit_conta_group" style="display:none">
         <label class="form-label">Conta de Origem</label>
         <select name="conta" id="edit_conta" class="form-control">
-          {% for c in contas_todas %}
+          <option value="">Selecione...</option>
+          <optgroup label="Contas Correntes">
+            {% for c in contas_todas if c.tipo_conta == 1 %}
             <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
-          {% endfor %}
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Dinheiro">
+            {% for c in contas_todas if c.tipo_conta == 2 %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Financeiro">
+            {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Investimentos">
+            {% for c in contas_todas if c.tipo_conta == 5 %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
         </select>
       </div>
       <div class="form-group">
@@ -1161,10 +1179,27 @@
         <div class="form-group" id="edit_conta_destino_group" style="display:none">
           <label class="form-label">Conta Destino</label>
           <select name="conta_destino" id="edit_conta_destino" class="form-control">
-            <option value="">Selecione a conta...</option>
-            {% for c in contas_todas %}
+            <option value="">Selecione...</option>
+            <optgroup label="Contas Correntes">
+              {% for c in contas_todas if c.tipo_conta == 1 %}
               <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
-            {% endfor %}
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Dinheiro">
+              {% for c in contas_todas if c.tipo_conta == 2 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Financeiro">
+              {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Investimentos">
+              {% for c in contas_todas if c.tipo_conta == 5 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              {% endfor %}
+            </optgroup>
           </select>
         </div>
         <div class="form-group">
