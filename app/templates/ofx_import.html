@@ -862,9 +862,14 @@ function buildRevisao() {
         if (t.sugestaoTransferencia.conta_destino) t.conta_destino = t.sugestaoTransferencia.conta_destino;
         t._sugestaoAplicada = true;
       } else if (t.sugestaoTipo && t.sugestaoTipo.tipo_operacao) {
-        t.tipo_operacao = t.sugestaoTipo.tipo_operacao;
-        t._sugestaoTipoMotivo = t.sugestaoTipo.motivo || '';
-        t._sugestaoAplicada = true;
+        // Não força transferência por texto sem destino (evita bloqueio na confirmação)
+        if (t.sugestaoTipo.tipo_operacao === 4) {
+          t._sugestaoTipoMotivo = t.sugestaoTipo.motivo || '';
+        } else {
+          t.tipo_operacao = t.sugestaoTipo.tipo_operacao;
+          t._sugestaoTipoMotivo = t.sugestaoTipo.motivo || '';
+          t._sugestaoAplicada = true;
+        }
       }
     }
 
