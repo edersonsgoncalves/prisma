@@ -1096,23 +1096,14 @@
           <input type="date" name="data" id="edit_pf_data" class="form-control" required>
         </div>
       </div>
-      <div class="form-grid-2">
-        <div class="form-group">
-          <label class="form-label">Conta Origem (Pagadora)</label>
-          <select name="conta_origem" id="edit_pf_origem" class="form-control" required>
-            {% for c in contas_todas %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Conta Destino (Cartão)</label>
-          <select name="conta_destino" id="edit_pf_destino" class="form-control" required>
-            {% for c in contas_todas if c.tipo_conta == 4 %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
-            {% endfor %}
-          </select>
-        </div>
+      <input type="hidden" name="conta_destino" id="edit_pf_destino">
+      <div class="form-group">
+        <label class="form-label">Conta Origem (Pagadora)</label>
+        <select name="conta_origem" id="edit_pf_origem" class="form-control" required>
+          {% for c in contas_todas %}
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          {% endfor %}
+        </select>
       </div>
       <div class="form-group">
         <label class="form-label">Status</label>
@@ -1389,7 +1380,7 @@
       const resp = await fetch(`/lancamentos/editar/${id}`);
       const data = await resp.json();
 
-      form.action = `/lancamentos/editar-pagamento-fatura/${id}`;
+      form.action = `/lancamentos/editar-transferencia/${id}`;
       document.getElementById('edit_pf_desc').value = data.descricao || '';
       document.getElementById('edit_pf_valor').value = parseFloat(data.valor).toLocaleString('pt-BR', {minimumFractionDigits: 2});
       document.getElementById('edit_pf_data').value = data.data || '';
