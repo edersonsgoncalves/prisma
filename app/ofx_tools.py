@@ -767,10 +767,10 @@ def _calcular_score(ofx: dict, op: Operacao) -> tuple[int, dict]:
     tipo_db = _tipo_dc(op)
     tipo_compativel = tipo_db == ofx["tipo"]
     detalhes["tipo"] = "compativel" if tipo_compativel else "incompativel"
-    if tipo_compativel:
-        score += SCORE_TIPO_IGUAL
-    else:
-        score += PENALIDADE_TIPO
+    if not tipo_compativel:
+        detalhes["regras"].append("Tipo incompatível (crédito/débito)")
+        return 0, detalhes
+    score += SCORE_TIPO_IGUAL
 
     # Similaridade de descrição
     ratio = _similaridade_memo(ofx.get("memo", ""), op.operacoes_descricao or "")

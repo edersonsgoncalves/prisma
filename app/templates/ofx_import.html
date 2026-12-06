@@ -1576,6 +1576,14 @@ function vlmConfirmar() {
 
   // if (!confirm(`Vincular "${t.memo}" ao lançamento "${desc}" (#${id})?`)) return;
 
+  // Bloqueia vínculo entre tipos diferentes (crédito x débito)
+  const _vSel = parseFloat(vlmSelecionado.valor || vlmSelecionado.operacoes_valor || 0);
+  const tipoDbSel = vlmSelecionado.tipo || (_vSel > 0 ? 'C' : (_vSel < 0 ? 'D' : (vlmSelecionado.operacoes_tipo === 1 ? 'C' : 'D')));
+  if (tipoDbSel && t.tipo && tipoDbSel !== t.tipo) {
+    showToast('Não é possível vincular: tipos diferentes (crédito x débito).', 'error');
+    return;
+  }
+
   // Atualiza a transação OFX com o match manual
   t.matchDb        = {
     id:               id,
