@@ -506,8 +506,9 @@ function tipoOperacaoLabel(v) {
   if (v === 1) return 'Receita';
   return 'Despesa';
 }
-function contasDestinoOptions(selectedId) {
+function contasDestinoOptions(selectedId, ofxTipo) {
   const origem = contaId ? parseInt(contaId) : null;
+  const placeholder = ofxTipo === 'C' ? 'Conta origem...' : 'Conta destino...';
   const grupos = [
     { label: 'Contas Correntes', tipos: [1] },
     { label: 'Dinheiro', tipos: [2] },
@@ -515,7 +516,7 @@ function contasDestinoOptions(selectedId) {
     { label: 'Investimentos', tipos: [5] },
     { label: 'Cartões', tipos: [4] },
   ];
-  let html = '<option value="">Conta destino...</option>';
+  let html = `<option value="">${placeholder}</option>`;
   for (const g of grupos) {
     const itens = CONTAS_OFX.filter(c => g.tipos.includes(parseInt(c.tipo, 10)) && !(origem && c.id === origem));
     if (!itens.length) continue;
@@ -920,7 +921,7 @@ function buildRow(t, i, isDup) {
   const destSel = `
     <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto; margin-top:4px; ${(podeClassificar && parseInt(t.tipo_operacao,10)===4) ? '' : 'display:none;'}"
             onchange="setContaDestino(${i}, this.value)" title="Conta de destino/origem">
-      ${contasDestinoOptions(t.conta_destino)}
+      ${contasDestinoOptions(t.conta_destino, t.tipo)}
     </select>`;
 
   const isIgnored = t.acao === 'ignorar';
