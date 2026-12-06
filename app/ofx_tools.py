@@ -157,6 +157,30 @@ def _sugerir_conta_do_arquivo(conta_detectada: dict, contas: list[ContaBancaria]
     }
 
 
+def _sugerir_tipo_operacao(ofx: dict) -> dict | None:
+    """Sugere tipo de operação por heurística simples no texto do OFX."""
+    memo = (ofx.get("memo") or "").lower()
+    memo_norm = (
+        memo.replace("á", "a").replace("à", "a").replace("ã", "a").replace("â", "a")
+        .replace("é", "e").replace("ê", "e").replace("í", "i")
+        .replace("ó", "o").replace("ô", "o").replace("õ", "o")
+        .replace("ú", "u").replace("ç", "c")
+    )
+    if not memo_norm.strip():
+        return None
+
+    regras = [
+        (2, ["aplicacao", "aplic.", "investimento", "resgate", "cdb", "lci", "lca", "tesouro", "renda fixa", "fundo", "aporte"]),
+        (4, ["transferencia", "transf ", "transf.", "pix", "ted", "doc ", "deposito", "dep ", "pagamento de fatura", "pgto fatura"]),
+    ]
+    for tipo, palavras in regras:
+        for p in palavras:
+            if p in memo_norm:
+                motivo = f"texto contém '{p.strip()}'"
+                return {"tipo_operacao": tipo, "motivo": motivo}
+    return None
+
+
 def analisar_ofx(
     filepath: str,
     db: Session,
@@ -195,6 +219,7 @@ def analisar_ofx(
         melhor, score, detalhes = _melhor_match(ofx, candidatos)
         classif = _classificar(score)
         sugestao_transferencia = _sugerir_transferencia(ofx, db, conta_efetiva, melhor)
+        sugestao_tipo = _sugerir_tipo_operacao(ofx)
 
         resultado.append({
             "fitid":         ofx["fitid"],
@@ -207,6 +232,7 @@ def analisar_ofx(
             "scoreDetalhes": detalhes,
             "matchDb":       _serializar(melhor) if melhor else None,
             "sugestaoTransferencia": sugestao_transferencia,
+            "sugestaoTipo": sugestao_tipo,
         })
 
     return {
@@ -299,21 +325,39 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
             if not conta_destino:
                 raise ValueError("Conta de destino não encontrada.")
 
+            from app.routers.lancamentos_utils import get_or_create_fatura, recalcular_total_fatura
+
             grupo_id = f"TRF-OFX-{uuid.uuid4().hex[:8]}"
             # OFX D: saída da conta do extrato -> destino; OFX C: entrada na conta do extrato <- origem
             if payload.tipo == "D":
                 conta_saida_id = conta.conta_id
                 conta_entrada_id = conta_destino.conta_id
+                conta_saida_obj = conta
+                conta_entrada_obj = conta_destino
             else:
                 conta_saida_id = conta_destino.conta_id
                 conta_entrada_id = conta.conta_id
+                conta_saida_obj = conta_destino
+                conta_entrada_obj = conta
+
+            # Pagamento de fatura: quando uma das pontas é cartão, vincula à fatura
+            tipo_par = 4
+            fatura_entrada_id = None
+            fatura_saida_id = None
+            if conta_entrada_obj and conta_entrada_obj.tipo_conta == 4:
+                tipo_par = 0
+                fatura_entrada_id = get_or_create_fatura(db, conta_entrada_id, data_lancamento)
+            if conta_saida_obj and conta_saida_obj.tipo_conta == 4:
+                tipo_par = 0
+                fatura_saida_id = get_or_create_fatura(db, conta_saida_id, data_lancamento)
 
             op_saida = Operacao(
                 operacoes_data_lancamento=data_lancamento,
                 operacoes_descricao=descricao,
                 operacoes_conta=conta_saida_id,
                 operacoes_valor=-abs(payload.valor),
-                operacoes_tipo=4,
+                operacoes_tipo=tipo_par,
+                operacoes_fatura=fatura_saida_id,
                 operacoes_efetivado=1 if payload.como_efetivado else 0,
                 operacoes_data_efetivado=dt_efet,
                 operacoes_fitid=payload.fitid,
@@ -325,7 +369,8 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
                 operacoes_descricao=descricao,
                 operacoes_conta=conta_entrada_id,
                 operacoes_valor=abs(payload.valor),
-                operacoes_tipo=4,
+                operacoes_tipo=tipo_par,
+                operacoes_fatura=fatura_entrada_id,
                 operacoes_efetivado=1 if payload.como_efetivado else 0,
                 operacoes_data_efetivado=dt_efet,
                 operacoes_validacao=1,
@@ -337,9 +382,14 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
             op_saida.operacoes_transf_rel = op_entrada.operacoes_id
             op_entrada.operacoes_transf_rel = op_saida.operacoes_id
             db.commit()
+
+            for fid in (fatura_saida_id, fatura_entrada_id):
+                if fid:
+                    recalcular_total_fatura(db, fid)
+
             return {"status": "inserido", "id": op_saida.operacoes_id, "id_rel": op_entrada.operacoes_id}
 
-        valor_op = -abs(payload.valor) if tipo_int == 3 else abs(payload.valor)
+        valor_op = -abs(payload.valor) if tipo_int in (2, 3) else abs(payload.valor)
         nova = Operacao(
             operacoes_data_lancamento=data_lancamento,
             operacoes_descricao=descricao,
