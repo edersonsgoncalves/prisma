@@ -423,6 +423,28 @@ const CONTAS_TUDO = [
   {% endfor %}
 ];
 
+function optionsContasAgrupadas(selectedId) {
+  const grupos = [
+    { label: 'Contas Correntes', tipos: [1] },
+    { label: 'Dinheiro', tipos: [2] },
+    { label: 'Financeiro', tipos: [3, 6] },
+    { label: 'Investimentos', tipos: [5] },
+    { label: 'Cartões', tipos: [4] },
+  ];
+  let html = '';
+  for (const g of grupos) {
+    const itens = CONTAS_TUDO.filter(c => g.tipos.includes(parseInt(c.tipo, 10)));
+    if (!itens.length) continue;
+    html += `<optgroup label="${g.label}">`;
+    for (const c of itens) {
+      const sel = (String(selectedId || '') === String(c.id)) ? ' selected' : '';
+      html += `<option value="${c.id}"${sel}>${esc(c.nome)}</option>`;
+    }
+    html += '</optgroup>';
+  }
+  return html;
+}
+
 // ═══════════════════════════════════════════════════════════
 // STEPPER
 // ═══════════════════════════════════════════════════════════
@@ -588,6 +610,7 @@ function renderRevisao() {
                 onchange="setTipoOp(${i}, this.value)">
           <option value="3" ${t.tipo_operacao==3?'selected':''}>Despesa</option>
           <option value="1" ${t.tipo_operacao==1?'selected':''}>Receita</option>
+          <option value="2" ${t.tipo_operacao==2?'selected':''}>Investimento</option>
           <option value="4" ${t.tipo_operacao==4?'selected':''}>Transferência</option>
         </select>`;
 
@@ -597,7 +620,7 @@ function renderRevisao() {
                 style="font-size:11px; padding:2px 4px; height:auto; width:100%; display:${t.tipo_operacao==4?'block':'none'};"
                 onchange="setDestino(${i}, this.value)">
           <option value="">— destino —</option>
-          ${CONTAS_TUDO.map(c => `<option value="${c.id}" ${t.conta_destino==c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}
+          ${optionsContasAgrupadas(t.conta_destino)}
         </select>`;
 
       html += `<tr id="tr-${i}" class="${isCredito ? 'row-credito' : ''}">
@@ -778,7 +801,7 @@ function abrirModalPortadores() {
         <select class="form-control" style="font-size:11px; padding:4px 8px; height:auto;"
                 id="port-conta-${i}">
           <option value="">— nenhuma (Despesa) —</option>
-          ${CONTAS_TUDO.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}
+          ${optionsContasAgrupadas('')}
         </select>
       </td>
       <td style="padding:10px 12px; text-align:center;">

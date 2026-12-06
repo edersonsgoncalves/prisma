@@ -564,6 +564,9 @@
           <label class="flex items-center gap-2 cursor-pointer">
             <input type="radio" name="tipo" value="3" required onchange="filterCategories('novo', this.value)"> Despesa
           </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="radio" name="tipo" value="2" required onchange="filterCategories('novo', this.value)"> Investimento
+          </label>
         </div>
       </div>
 
@@ -849,6 +852,9 @@
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
             <input type="radio" name="tipo" id="edit_rd_tipo_despesa" value="3" onchange="filterCategories('edit_rd', this.value)"> Despesa
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="radio" name="tipo" id="edit_rd_tipo_investimento" value="2" onchange="filterCategories('edit_rd', this.value)"> Investimento
           </label>
         </div>
       </div>
@@ -1314,16 +1320,6 @@
     const tipo = parseInt(d.tipo);
     const isTransfRel = (d.transfRel === 'true');
 
-    // Módulo de Investimentos (Futuro) - Tipo 2
-    if (tipo === 2) {
-      alert("Módulo de Investimentos em breve!");
-      /*
-      // Estrutura placeholder para implementação futura
-      openModal('modalEditarInvestimento');
-      fetch(`/investimentos/editar/${opId}`)...
-      */
-      return;
-    }
 
     if (tipo === 0 && isTransfRel) {
       openEditPagFatura(opId);
@@ -1340,7 +1336,7 @@
     const loading = document.getElementById('editRDLoading');
     const title = document.getElementById('editRDTitle');
 
-    title.innerText = (tipo == 1) ? 'Editar Receita' : 'Editar Despesa';
+    title.innerText = (tipo == 1) ? 'Editar Receita' : (tipo == 2 ? 'Editar Investimento' : 'Editar Despesa');
     loading.style.display = 'flex';
     form.style.display = 'none';
     document.getElementById('divRDConverter').style.display = 'none';
@@ -1359,6 +1355,7 @@
       document.getElementById('edit_rd_conta').value = data.conta || '';
       
       if (data.tipo == 1) document.getElementById('edit_rd_tipo_receita').checked = true;
+      else if (data.tipo == 2) document.getElementById('edit_rd_tipo_investimento').checked = true;
       else document.getElementById('edit_rd_tipo_despesa').checked = true;
 
       filterCategories('edit_rd', data.tipo);
@@ -1526,6 +1523,7 @@
     document.getElementById('edit_rd_conta').value = d.conta || '';
 
     if (d.tipo == '1') document.getElementById('edit_rd_tipo_receita').checked = true;
+    else if (d.tipo == '2') document.getElementById('edit_rd_tipo_investimento').checked = true;
     else document.getElementById('edit_rd_tipo_despesa').checked = true;
 
     _setEfetivado('edit_rd', 0, null);

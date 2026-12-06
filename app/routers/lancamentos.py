@@ -174,7 +174,7 @@ async def inserir_lancamento(
     valor_limpo = valor.replace(".", "").replace(",", ".")
     from decimal import Decimal, ROUND_HALF_UP
     valor_dec = Decimal(valor_limpo)
-    valor_final = -abs(valor_dec) if tipo == 3 else abs(valor_dec)
+    valor_final = -abs(valor_dec) if tipo in (2, 3) else abs(valor_dec)
 
     # Converte categoria e fatura para int ou None (lidando com strings vazias do form)
     cat_id = int(categoria) if categoria and categoria.strip() and categoria != "-1" else None
@@ -569,7 +569,7 @@ async def editar(
     # Limpa formatação BRL
     valor_limpo = valor.replace(".", "").replace(",", ".")
     valor_float = float(valor_limpo)
-    valor_final = -abs(valor_float) if tipo == 3 else abs(valor_float)
+    valor_final = -abs(valor_float) if tipo in (2, 3) else abs(valor_float)
     dt_operacao = date.fromisoformat(data)
     cat_id = int(categoria) if categoria and str(categoria).strip() else None
     add_id = int(adicional_id) if adicional_id and str(adicional_id).strip() else None
