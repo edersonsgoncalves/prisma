@@ -1330,7 +1330,8 @@ function vlmScore(ofx, db) {
   }
 
   // 2. Tipo  (C/D vs operacoes_tipo 1=receita 3=despesa)
-  const tipoDb = db.tipo || (db.operacoes_tipo === 1 ? 'C' : 'D');
+  const _vDbTipo = parseFloat(db.valor || db.operacoes_valor || 0);
+  const tipoDb = db.tipo || (_vDbTipo > 0 ? 'C' : (_vDbTipo < 0 ? 'D' : (db.operacoes_tipo === 1 ? 'C' : 'D')));
   if (ofx.tipo === tipoDb) tipo = 25;
   else if (tipoDb === 'T') tipo = 10; // transferência
 
@@ -1581,7 +1582,7 @@ function vlmConfirmar() {
     descricao:        desc,
     valor:            parseFloat(vlmSelecionado.operacoes_valor || vlmSelecionado.valor || 0),
     data_lancamento:  vlmSelecionado.operacoes_data_lancamento || vlmSelecionado.data_lancamento || '',
-    tipo:             vlmSelecionado.tipo || (vlmSelecionado.operacoes_tipo === 1 ? 'C' : 'D'),
+    tipo:             vlmSelecionado.tipo || ((parseFloat(vlmSelecionado.valor || vlmSelecionado.operacoes_valor || 0) > 0) ? 'C' : ((parseFloat(vlmSelecionado.valor || vlmSelecionado.operacoes_valor || 0) < 0) ? 'D' : (vlmSelecionado.operacoes_tipo === 1 ? 'C' : 'D'))),
     operacoes_efetivado: vlmSelecionado.operacoes_efetivado || 0,
   };
   t.acao           = 'efetivar';   // agora será efetivado

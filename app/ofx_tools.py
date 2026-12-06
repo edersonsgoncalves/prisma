@@ -53,7 +53,17 @@ VALOR_TOLERANCIA_PRE_FILTRO_PCT = 0.10  # 10% (apenas para pré-seleção de can
 
 # Mapeamento tipo OFX (int) → D/C
 # operacoes_tipo: 1=Receita, 3=Despesa, 4=Transferência (conforme extrato.html)
-TIPO_INT_PARA_DC = {1: "C", 3: "D", 4: "D"}
+TIPO_INT_PARA_DC = {1: "C", 2: "D", 3: "D", 4: "D", 0: "D"}  # fallback por tipo
+
+
+def _tipo_dc(op) -> str:
+    """Inferência C/D pelo sinal do valor (mais confiável para transferências)."""
+    v = float(getattr(op, 'operacoes_valor', 0) or 0)
+    if v > 0:
+        return "C"
+    if v < 0:
+        return "D"
+    return TIPO_INT_PARA_DC.get(getattr(op, 'operacoes_tipo', None), "D")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -754,7 +764,7 @@ def _calcular_score(ofx: dict, op: Operacao) -> tuple[int, dict]:
             score += SCORE_DATA_4A7DIAS
 
     # Tipo (C/D vs operacoes_tipo int)
-    tipo_db = TIPO_INT_PARA_DC.get(op.operacoes_tipo, "D")
+    tipo_db = _tipo_dc(op)
     tipo_compativel = tipo_db == ofx["tipo"]
     detalhes["tipo"] = "compativel" if tipo_compativel else "incompativel"
     if tipo_compativel:
@@ -823,7 +833,7 @@ def _classificar(score: int) -> str:
 def _serializar(op: Optional[Operacao]) -> Optional[dict]:
     if not op:
         return None
-    tipo_dc = TIPO_INT_PARA_DC.get(op.operacoes_tipo, "D")
+    tipo_dc = _tipo_dc(op)
     return {
         "id":                  op.operacoes_id,
         "data_lancamento":     op.operacoes_data_lancamento.isoformat() if op.operacoes_data_lancamento else None,
