@@ -162,9 +162,31 @@
       <label class="form-label" style="font-size:12px;">Conta bancária do extrato <span class="text-muted" id="contaLabelHint">(confirme antes de importar)</span></label>
       <select id="selConta" class="form-control">
         <option value="">— Selecione a conta —</option>
-        {% for conta in contas %}
-        <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
-        {% endfor %}
+        <optgroup label="Contas Correntes">
+          {% for conta in contas if conta.tipo_conta == 1 %}
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Dinheiro">
+          {% for conta in contas if conta.tipo_conta == 2 %}
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Financeiro">
+          {% for conta in contas if conta.tipo_conta == 3 or conta.tipo_conta == 6 %}
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Investimentos">
+          {% for conta in contas if conta.tipo_conta == 5 %}
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Cartões">
+          {% for conta in contas if conta.tipo_conta == 4 %}
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
       </select>
       <small class="text-muted">Usada para matching e obrigatória para inserir novos lançamentos.</small>
       <div id="contaAviso" style="display:none; margin-top:10px; padding:10px 12px; border-radius:8px; font-size:12px; line-height:1.4;"></div>
@@ -208,9 +230,31 @@
         <label class="form-label" style="font-size:12px;">Conta bancária da importação <span class="text-muted">(obrigatória para inserir novos)</span></label>
         <select id="selContaRevisao" class="form-control" onchange="onContaRevisaoChange(this.value)">
           <option value="">— Selecione a conta —</option>
-          {% for conta in contas %}
-          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
-          {% endfor %}
+          <optgroup label="Contas Correntes">
+            {% for conta in contas if conta.tipo_conta == 1 %}
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Dinheiro">
+            {% for conta in contas if conta.tipo_conta == 2 %}
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Financeiro">
+            {% for conta in contas if conta.tipo_conta == 3 or conta.tipo_conta == 6 %}
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Investimentos">
+            {% for conta in contas if conta.tipo_conta == 5 %}
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Cartões">
+            {% for conta in contas if conta.tipo_conta == 4 %}
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
         </select>
       </div>
       <div style="display:flex; gap:8px; align-items:center;">
@@ -449,7 +493,7 @@ let contaIdAnalise  = null;
 
 const CONTAS_OFX = [
 {% for conta in contas %}
-  { id: {{ conta.conta_id }}, nome: {{ conta.nome_conta|tojson }} },
+  { id: {{ conta.conta_id }}, nome: {{ conta.nome_conta|tojson }}, tipo: {{ conta.tipo_conta or 0 }} },
 {% endfor %}
 ];
 
@@ -463,11 +507,23 @@ function tipoOperacaoLabel(v) {
 }
 function contasDestinoOptions(selectedId) {
   const origem = contaId ? parseInt(contaId) : null;
+  const grupos = [
+    { label: 'Contas Correntes', tipos: [1] },
+    { label: 'Dinheiro', tipos: [2] },
+    { label: 'Financeiro', tipos: [3, 6] },
+    { label: 'Investimentos', tipos: [5] },
+    { label: 'Cartões', tipos: [4] },
+  ];
   let html = '<option value="">Conta destino...</option>';
-  for (const c of CONTAS_OFX) {
-    if (origem && c.id === origem) continue;
-    const sel = (String(selectedId || '') === String(c.id)) ? ' selected' : '';
-    html += `<option value="${c.id}"${sel}>${esc(c.nome)}</option>`;
+  for (const g of grupos) {
+    const itens = CONTAS_OFX.filter(c => g.tipos.includes(parseInt(c.tipo, 10)) && !(origem && c.id === origem));
+    if (!itens.length) continue;
+    html += `<optgroup label="${g.label}">`;
+    for (const c of itens) {
+      const sel = (String(selectedId || '') === String(c.id)) ? ' selected' : '';
+      html += `<option value="${c.id}"${sel}>${esc(c.nome)}</option>`;
+    }
+    html += '</optgroup>';
   }
   return html;
 }
