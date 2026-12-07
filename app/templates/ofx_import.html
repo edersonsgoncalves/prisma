@@ -1321,12 +1321,16 @@ function vlmScore(ofx, db) {
   const d1 = new Date(ofx.data + 'T12:00');
   const d2Str = db.operacoes_data_lancamento || db.data_lancamento || db.data || '';
   const d2 = new Date(d2Str + 'T12:00');
+  let diffDias = null;
   if (!isNaN(d1) && !isNaN(d2)) {
-    const diff = Math.abs((d1 - d2) / 86400000);
-    if (diff === 0)     data = 40;
-    else if (diff <= 1) data = 30;
-    else if (diff <= 3) data = 20;
-    else if (diff <= 7) data = 10;
+    diffDias = Math.abs((d1 - d2) / 86400000);
+    if (diffDias === 0)     data = 40;
+    else if (diffDias <= 1) data = 30;
+    else if (diffDias <= 3) data = 20;
+    else if (diffDias <= 7) data = 10;
+    else if (diffDias <= 15) data = 0;
+    else if (diffDias <= 30) data = -5;
+    else data = -20; // data muito distante
   }
 
   // 2. Tipo  (C/D vs operacoes_tipo 1=receita 3=despesa)
@@ -1334,6 +1338,7 @@ function vlmScore(ofx, db) {
   const tipoDb = db.tipo || (_vDbTipo > 0 ? 'C' : (_vDbTipo < 0 ? 'D' : (db.operacoes_tipo === 1 ? 'C' : 'D')));
   if (ofx.tipo === tipoDb) tipo = 25;
   else if (tipoDb === 'T') tipo = 10; // transferência
+  else tipo = -25; // crédito x débito incompatível
 
   // 3. Descrição — Jaccard por tokens
   const tok = s => (s||'').toLowerCase().replace(/[^a-záéíóúâêîôûãõç0-9\s]/gi,'').split(/\s+/).filter(Boolean);
@@ -1346,17 +1351,26 @@ function vlmScore(ofx, db) {
   // 4. Valor
   const v1   = Math.abs(ofx.valor || 0);
   const v2   = Math.abs(parseFloat(db.valor || db.operacoes_valor || 0));
+  let diffValorPct = null;
   if (v1 > 0 && v2 > 0) {
     const d = Math.abs(v1 - v2) / v1;
+    diffValorPct = d;
     if (d === 0)        valor = 15;
     else if (d <= 0.01) valor = 12;
     else if (d <= 0.05) valor = 8;
     else if (d <= 0.10) valor = 4;
+    else if (d <= 0.20) valor = -10;
+    else valor = -25; // valor muito diferente
+  } else {
+    valor = -10;
   }
 
-  // Penalidade se já estiver vinculado
+  // Penalidades por combinação fraca (evita "Pagamento de fatura" genérico pontuar alto)
   let penalty = 0;
-  if (db.operacoes_fitid || db.ofx_fitid) penalty = 60;
+  if (db.operacoes_fitid || db.ofx_fitid) penalty += 60;
+  if (diffValorPct !== null && diffValorPct > 0.10 && diffDias !== null && diffDias > 7) penalty += 20;
+  if (diffValorPct !== null && diffValorPct > 0.20) penalty += 10;
+  if (diffDias !== null && diffDias > 30) penalty += 10;
 
   return { total: Math.max(0, data + tipo + desc + valor - penalty), data, tipo, desc, valor };
 }
