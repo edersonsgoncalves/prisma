@@ -948,7 +948,7 @@ function buildRow(t, i, isDup) {
     <td class="text-right" style="font-weight:600;">${fmtMSinal(t.valor, t.tipo)}</td>
     <td style="text-align:center;">${tipoSvg}</td>
     <td><span class="${bc}" style="font-size:10px; white-space:nowrap;">${bl}</span></td>
-    <td>${pill(t.score||0, t.classificacao)}</td>
+    <td>${(t.score||0) === 0 ? '<span class="text-muted" style="font-size:11px;">--</span>' : pill(t.score||0, t.classificacao)}</td>
     <td>
       <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto;"
               onchange="setAcao(${i}, this.value)">${opts}</select>
