@@ -231,6 +231,31 @@ def analisar_ofx(
         sugestao_transferencia = _sugerir_transferencia(ofx, db, conta_efetiva, melhor)
         sugestao_tipo = _sugerir_tipo_operacao(ofx)
 
+        # Se não houve match forte na mesma conta, mas a sugestão encontrou
+        # contraparte de transferência já existente, vincula o par da mesma conta.
+        if classif != "MATCH_FORTE" and sugestao_transferencia and sugestao_transferencia.get("operacao_contraparte_id"):
+            contraparte = db.query(Operacao).filter(
+                Operacao.operacoes_id == sugestao_transferencia["operacao_contraparte_id"]
+            ).first()
+            if contraparte and contraparte.operacoes_transf_rel:
+                par_mesma_conta = db.query(Operacao).filter(
+                    Operacao.operacoes_id == contraparte.operacoes_transf_rel,
+                    Operacao.operacoes_validacao == 1,
+                ).first()
+                if par_mesma_conta and (not conta_efetiva or par_mesma_conta.operacoes_conta == conta_efetiva):
+                    fitid_par = getattr(par_mesma_conta, "operacoes_fitid", None)
+                    if not fitid_par or fitid_par == ofx.get("fitid"):
+                        score_par, detalhes_par = _calcular_score(ofx, par_mesma_conta)
+                        if fitid_par == ofx.get("fitid"):
+                            score, detalhes, melhor = score_par, detalhes_par, par_mesma_conta
+                        else:
+                            detalhes_par = detalhes_par or {"regras": []}
+                            detalhes_par.setdefault("regras", []).append("Vínculo por contraparte de transferência existente")
+                            score = max(score_par, THRESHOLD_FRACO)
+                            detalhes = detalhes_par
+                            melhor = par_mesma_conta
+                        classif = _classificar(score)
+
         resultado.append({
             "fitid":         ofx["fitid"],
             "data":          ofx["data"].isoformat(),
