@@ -470,6 +470,9 @@
                     data-recorrencia="{{ op.operacoes_recorrencia or '' }}"
                     onclick="openEditOpModal(this)">Editar</button>
                 {% endif %}
+                {% if not op.operacoes_transf_rel and op.operacoes_tipo in [1,2,3] %}
+                <button type="button" onclick="openConverterModal('{{ op.operacoes_id }}', '{{ op.operacoes_tipo }}')">Converter p/ transferência</button>
+                {% endif %}
                 <button type="button"
                   data-id="{{ op.operacoes_id }}"
                   data-desc="{{ op.operacoes_descricao }}"
@@ -1124,6 +1127,48 @@
   </div>
 </div>
 
+<!-- Modal Converter em Transferência (rápido) -->
+<div class="modal-backdrop" id="modalConverterTransf">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 class="modal-title">Converter para transferência</h2>
+      <button class="modal-close" onclick="closeModal('modalConverterTransf')">&times;</button>
+    </div>
+    <input type="hidden" id="converter_op_id">
+    <div class="form-group">
+      <label class="form-label" id="labelConverterConta">Conta destino/origem</label>
+      <select id="converter_conta_destino" class="form-control" required>
+        <option value="">Selecione...</option>
+        <optgroup label="Contas Correntes">
+          {% for c in contas_todas if c.tipo_conta == 1 %}
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Dinheiro">
+          {% for c in contas_todas if c.tipo_conta == 2 %}
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Financeiro">
+          {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="Investimentos">
+          {% for c in contas_todas if c.tipo_conta == 5 %}
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          {% endfor %}
+        </optgroup>
+      </select>
+      <small class="text-muted">Para investimento, selecione a conta investimento/corretora.</small>
+    </div>
+    <div class="flex justify-end mt-4 gap-2">
+      <button type="button" class="btn btn-ghost" onclick="closeModal('modalConverterTransf')">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="executarConversaoRapida()">Converter</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal Editar Pagamento de Cartão -->
 <div class="modal-backdrop" id="modalEditarPagFatura">
   <div class="modal">
@@ -1478,6 +1523,36 @@
       form.style.display = '';
     } catch(e) { console.error(e); }
     finally { loading.style.display = 'none'; }
+  }
+
+  function openConverterModal(opId, tipo) {
+    document.getElementById('converter_op_id').value = opId;
+    document.getElementById('converter_conta_destino').value = '';
+    const label = document.getElementById('labelConverterConta');
+    label.innerText = (String(tipo) === '1') ? 'Conta de origem (de onde veio)' : 'Conta de destino (para onde foi)';
+    openModal('modalConverterTransf');
+  }
+
+  async function executarConversaoRapida() {
+    const opId = document.getElementById('converter_op_id').value;
+    const contaDestino = document.getElementById('converter_conta_destino').value;
+    if (!contaDestino) return alert('Selecione uma conta.');
+    if (!confirm('Deseja converter este lançamento em transferência?')) return;
+
+    const fd = new FormData();
+    fd.append('conta_destino_id', contaDestino);
+    const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
+      || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
+      || '';
+    const headers = {};
+    if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
+
+    try {
+      const resp = await fetch(`/lancamentos/converter-para-transferencia/${opId}`, { method: 'POST', headers, body: fd });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.sucesso) window.location.reload();
+      else alert(data.erro || 'Erro ao converter.');
+    } catch(e) { alert('Erro ao converter.'); }
   }
 
   function toggleConverterRD() {
