@@ -919,7 +919,7 @@ function buildRow(t, i, isDup) {
       <option value="4" ${parseInt(t.tipo_operacao,10)===4 ? 'selected' : ''}>Transferência</option>
     </select>`;
   const destSel = `
-    <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto; margin-top:4px; ${(podeClassificar && parseInt(t.tipo_operacao,10)===4) ? '' : 'display:none;'}"
+    <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto; margin-top:4px; ${(podeClassificar && (parseInt(t.tipo_operacao,10)===4 || parseInt(t.tipo_operacao,10)===2)) ? '' : 'display:none;'}"
             onchange="setContaDestino(${i}, this.value)" title="Conta de destino/origem">
       ${contasDestinoOptions(t.conta_destino, t.tipo)}
     </select>`;
@@ -991,7 +991,8 @@ function setAcao(i, v) {
 
 function setTipoOperacao(i, v) {
   ofxTransacoes[i].tipo_operacao = parseInt(v, 10);
-  if (ofxTransacoes[i].tipo_operacao !== 4) {
+  const t = ofxTransacoes[i].tipo_operacao;
+  if (t !== 4 && t !== 2) {
     ofxTransacoes[i].conta_destino = '';
   }
   rebuildRow(i);
@@ -1214,13 +1215,14 @@ async function executarImportacao() {
     }
 
     const tipoOperacao = (t.acao === 'inserir') ? (parseInt(t.tipo_operacao, 10) || defaultTipoOperacao(t.tipo)) : null;
-    if (t.acao === 'inserir' && tipoOperacao === 4) {
+    if (t.acao === 'inserir' && (tipoOperacao === 4 || tipoOperacao === 2)) {
       if (!contaId) {
-        erros++; log.push(`[${t.fitid}] Selecione a conta do extrato para importar como transferência`);
+        erros++; log.push(`[${t.fitid}] Selecione a conta do extrato para importar`);
         continue;
       }
       if (!t.conta_destino) {
-        erros++; log.push(`[${t.fitid}] Selecione a conta de destino/origem da transferência`);
+        const label = tipoOperacao === 2 ? 'investimento' : 'transferência';
+        erros++; log.push(`[${t.fitid}] Selecione a conta de destino/origem do ${label}`);
         continue;
       }
     }

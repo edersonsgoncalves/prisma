@@ -347,10 +347,11 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
         descricao = (payload.memo or "Importado via OFX").strip() or "Importado via OFX"
         dt_efet = datetime.combine(data_lancamento, datetime.min.time()) if payload.como_efetivado else None
 
-        # Transferência: cria par de operações vinculadas
-        if tipo_int == 4:
+        # Transferência / Investimento: cria par de operações vinculadas
+        if tipo_int in (2, 4):
+            label_tipo = "investimento" if tipo_int == 2 else "transferência"
             if not payload.conta_destino:
-                raise ValueError("Selecione a conta de destino para inserir como transferência.")
+                raise ValueError(f"Selecione a conta de destino/origem para inserir como {label_tipo}.")
             if int(payload.conta_destino) == int(conta.conta_id):
                 raise ValueError("Conta de destino deve ser diferente da conta de origem.")
 
@@ -362,7 +363,8 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
 
             from app.routers.lancamentos_utils import get_or_create_fatura, recalcular_total_fatura
 
-            grupo_id = f"TRF-OFX-{uuid.uuid4().hex[:8]}"
+            prefixo = "INV-OFX" if tipo_int == 2 else "TRF-OFX"
+            grupo_id = f"{prefixo}-{uuid.uuid4().hex[:8]}"
             # OFX D: saída da conta do extrato -> destino; OFX C: entrada na conta do extrato <- origem
             if payload.tipo == "D":
                 conta_saida_id = conta.conta_id
@@ -376,6 +378,7 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
                 conta_entrada_obj = conta
 
             # Pagamento de fatura: quando uma das pontas é cartão, vincula à fatura
+            # Recomendação A: investimento também usa par tipo 4 (conta tipo 5 identifica)
             tipo_par = 4
             fatura_entrada_id = None
             fatura_saida_id = None

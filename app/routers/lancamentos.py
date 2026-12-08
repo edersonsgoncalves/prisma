@@ -220,7 +220,9 @@ async def inserir_lancamento(
             else:
                 dt_efetivado = datetime.combine(dt_operacao, datetime.min.time())
 
-    grupo_id = f"GAP-{uuid.uuid4().hex[:10]}" if (parcela_str or repetir) else None
+    is_pair = (tipo == 4 and conta_destino_id) or (tipo == 2 and conta_destino_id)
+    prefixo_grupo = "INV" if (tipo == 2 and conta_destino_id) else ("TRF" if (tipo == 4 and conta_destino_id) else "GAP")
+    grupo_id = f"{prefixo_grupo}-{uuid.uuid4().hex[:10]}" if (parcela_str or repetir or is_pair) else None
     
     is_repetir = repetir == "on" or repetir == "1" or repetir is True
     repeticoes = 1
@@ -291,16 +293,20 @@ async def inserir_lancamento(
         )
         db.add(op)
         
-        # Lógica de Transferência: Criar a contraparte se for tipo 4
-        if tipo == 4 and conta_destino_id:
+        # Lógica de Transferência/Investimento (par)
+        if tipo in (2, 4) and conta_destino_id:
+            tipo_par = 4  # Recomendação A: par como transferência (conta tipo 5 identifica investimento; grupo INV-* facilita migração para B)
+            op.operacoes_tipo = tipo_par
+            op.operacoes_categoria = None
+            op.operacoes_valor = -abs(curr_valor)
             op_destino = Operacao(
                 operacoes_data_lancamento=curr_dt,
                 operacoes_descricao=descricao,
                 operacoes_conta=conta_destino_id,
-                operacoes_valor=abs(curr_valor), # Entrada sempre positiva
-                operacoes_tipo=tipo,
+                operacoes_valor=abs(curr_valor),  # Entrada sempre positiva
+                operacoes_tipo=tipo_par,
                 operacoes_categoria=None,
-                operacoes_fatura=None, # Transferência entra na conta, não na fatura (geralmente)
+                operacoes_fatura=None,
                 operacoes_parcela=curr_parcela,
                 operacoes_efetivado=curr_efetivado,
                 operacoes_data_efetivado=curr_dt_efetivado,
@@ -309,8 +315,6 @@ async def inserir_lancamento(
                 operacoes_transf_rel=op.operacoes_id,
                 operacoes_projeto=proj_id,
             )
-            # A conta de origem em uma transferência deve ser negativa
-            op.operacoes_valor = -abs(curr_valor)
             db.add(op_destino)
             db.flush()
             op.operacoes_transf_rel = op_destino.operacoes_id
