@@ -919,7 +919,7 @@ function buildRow(t, i, isDup) {
       <option value="4" ${parseInt(t.tipo_operacao,10)===4 ? 'selected' : ''}>Transferência</option>
     </select>`;
   const destSel = `
-    <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto; margin-top:4px; ${(podeClassificar && parseInt(t.tipo_operacao,10)===4) ? '' : 'display:none;'}"
+    <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto; margin-top:4px; ${(podeClassificar && (parseInt(t.tipo_operacao,10)===4 || parseInt(t.tipo_operacao,10)===2)) ? '' : 'display:none;'}"
             onchange="setContaDestino(${i}, this.value)" title="Conta de destino/origem">
       ${contasDestinoOptions(t.conta_destino, t.tipo)}
     </select>`;
@@ -948,7 +948,7 @@ function buildRow(t, i, isDup) {
     <td class="text-right" style="font-weight:600;">${fmtMSinal(t.valor, t.tipo)}</td>
     <td style="text-align:center;">${tipoSvg}</td>
     <td><span class="${bc}" style="font-size:10px; white-space:nowrap;">${bl}</span></td>
-    <td>${pill(t.score||0, t.classificacao)}</td>
+    <td>${(t.score||0) === 0 ? '<span class="text-muted" style="font-size:11px;">--</span>' : pill(t.score||0, t.classificacao)}</td>
     <td>
       <select class="form-control" style="font-size:11px; padding:3px 6px; height:auto;"
               onchange="setAcao(${i}, this.value)">${opts}</select>
@@ -991,7 +991,8 @@ function setAcao(i, v) {
 
 function setTipoOperacao(i, v) {
   ofxTransacoes[i].tipo_operacao = parseInt(v, 10);
-  if (ofxTransacoes[i].tipo_operacao !== 4) {
+  const t = ofxTransacoes[i].tipo_operacao;
+  if (t !== 4 && t !== 2) {
     ofxTransacoes[i].conta_destino = '';
   }
   rebuildRow(i);
@@ -1214,13 +1215,14 @@ async function executarImportacao() {
     }
 
     const tipoOperacao = (t.acao === 'inserir') ? (parseInt(t.tipo_operacao, 10) || defaultTipoOperacao(t.tipo)) : null;
-    if (t.acao === 'inserir' && tipoOperacao === 4) {
+    if (t.acao === 'inserir' && (tipoOperacao === 4 || tipoOperacao === 2)) {
       if (!contaId) {
-        erros++; log.push(`[${t.fitid}] Selecione a conta do extrato para importar como transferência`);
+        erros++; log.push(`[${t.fitid}] Selecione a conta do extrato para importar`);
         continue;
       }
       if (!t.conta_destino) {
-        erros++; log.push(`[${t.fitid}] Selecione a conta de destino/origem da transferência`);
+        const label = tipoOperacao === 2 ? 'investimento' : 'transferência';
+        erros++; log.push(`[${t.fitid}] Selecione a conta de destino/origem do ${label}`);
         continue;
       }
     }
@@ -1321,18 +1323,24 @@ function vlmScore(ofx, db) {
   const d1 = new Date(ofx.data + 'T12:00');
   const d2Str = db.operacoes_data_lancamento || db.data_lancamento || db.data || '';
   const d2 = new Date(d2Str + 'T12:00');
+  let diffDias = null;
   if (!isNaN(d1) && !isNaN(d2)) {
-    const diff = Math.abs((d1 - d2) / 86400000);
-    if (diff === 0)     data = 40;
-    else if (diff <= 1) data = 30;
-    else if (diff <= 3) data = 20;
-    else if (diff <= 7) data = 10;
+    diffDias = Math.abs((d1 - d2) / 86400000);
+    if (diffDias === 0)     data = 40;
+    else if (diffDias <= 1) data = 30;
+    else if (diffDias <= 3) data = 20;
+    else if (diffDias <= 7) data = 10;
+    else if (diffDias <= 15) data = 0;
+    else if (diffDias <= 30) data = -5;
+    else data = -20; // data muito distante
   }
 
   // 2. Tipo  (C/D vs operacoes_tipo 1=receita 3=despesa)
-  const tipoDb = db.tipo || (db.operacoes_tipo === 1 ? 'C' : 'D');
+  const _vDbTipo = parseFloat(db.valor || db.operacoes_valor || 0);
+  const tipoDb = db.tipo || (_vDbTipo > 0 ? 'C' : (_vDbTipo < 0 ? 'D' : (db.operacoes_tipo === 1 ? 'C' : 'D')));
   if (ofx.tipo === tipoDb) tipo = 25;
   else if (tipoDb === 'T') tipo = 10; // transferência
+  else tipo = -25; // crédito x débito incompatível
 
   // 3. Descrição — Jaccard por tokens
   const tok = s => (s||'').toLowerCase().replace(/[^a-záéíóúâêîôûãõç0-9\s]/gi,'').split(/\s+/).filter(Boolean);
@@ -1345,17 +1353,26 @@ function vlmScore(ofx, db) {
   // 4. Valor
   const v1   = Math.abs(ofx.valor || 0);
   const v2   = Math.abs(parseFloat(db.valor || db.operacoes_valor || 0));
+  let diffValorPct = null;
   if (v1 > 0 && v2 > 0) {
     const d = Math.abs(v1 - v2) / v1;
+    diffValorPct = d;
     if (d === 0)        valor = 15;
     else if (d <= 0.01) valor = 12;
     else if (d <= 0.05) valor = 8;
     else if (d <= 0.10) valor = 4;
+    else if (d <= 0.20) valor = -10;
+    else valor = -25; // valor muito diferente
+  } else {
+    valor = -10;
   }
 
-  // Penalidade se já estiver vinculado
+  // Penalidades por combinação fraca (evita "Pagamento de fatura" genérico pontuar alto)
   let penalty = 0;
-  if (db.operacoes_fitid || db.ofx_fitid) penalty = 60;
+  if (db.operacoes_fitid || db.ofx_fitid) penalty += 60;
+  if (diffValorPct !== null && diffValorPct > 0.10 && diffDias !== null && diffDias > 7) penalty += 20;
+  if (diffValorPct !== null && diffValorPct > 0.20) penalty += 10;
+  if (diffDias !== null && diffDias > 30) penalty += 10;
 
   return { total: Math.max(0, data + tipo + desc + valor - penalty), data, tipo, desc, valor };
 }
@@ -1575,13 +1592,21 @@ function vlmConfirmar() {
 
   // if (!confirm(`Vincular "${t.memo}" ao lançamento "${desc}" (#${id})?`)) return;
 
+  // Bloqueia vínculo entre tipos diferentes (crédito x débito)
+  const _vSel = parseFloat(vlmSelecionado.valor || vlmSelecionado.operacoes_valor || 0);
+  const tipoDbSel = vlmSelecionado.tipo || (_vSel > 0 ? 'C' : (_vSel < 0 ? 'D' : (vlmSelecionado.operacoes_tipo === 1 ? 'C' : 'D')));
+  if (tipoDbSel && t.tipo && tipoDbSel !== t.tipo) {
+    showToast('Não é possível vincular: tipos diferentes (crédito x débito).', 'error');
+    return;
+  }
+
   // Atualiza a transação OFX com o match manual
   t.matchDb        = {
     id:               id,
     descricao:        desc,
     valor:            parseFloat(vlmSelecionado.operacoes_valor || vlmSelecionado.valor || 0),
     data_lancamento:  vlmSelecionado.operacoes_data_lancamento || vlmSelecionado.data_lancamento || '',
-    tipo:             vlmSelecionado.tipo || (vlmSelecionado.operacoes_tipo === 1 ? 'C' : 'D'),
+    tipo:             vlmSelecionado.tipo || ((parseFloat(vlmSelecionado.valor || vlmSelecionado.operacoes_valor || 0) > 0) ? 'C' : ((parseFloat(vlmSelecionado.valor || vlmSelecionado.operacoes_valor || 0) < 0) ? 'D' : (vlmSelecionado.operacoes_tipo === 1 ? 'C' : 'D'))),
     operacoes_efetivado: vlmSelecionado.operacoes_efetivado || 0,
   };
   t.acao           = 'efetivar';   // agora será efetivado

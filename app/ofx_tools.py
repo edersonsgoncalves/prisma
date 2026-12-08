@@ -53,7 +53,17 @@ VALOR_TOLERANCIA_PRE_FILTRO_PCT = 0.10  # 10% (apenas para pré-seleção de can
 
 # Mapeamento tipo OFX (int) → D/C
 # operacoes_tipo: 1=Receita, 3=Despesa, 4=Transferência (conforme extrato.html)
-TIPO_INT_PARA_DC = {1: "C", 3: "D", 4: "D"}
+TIPO_INT_PARA_DC = {1: "C", 2: "D", 3: "D", 4: "D", 0: "D"}  # fallback por tipo
+
+
+def _tipo_dc(op) -> str:
+    """Inferência C/D pelo sinal do valor (mais confiável para transferências)."""
+    v = float(getattr(op, 'operacoes_valor', 0) or 0)
+    if v > 0:
+        return "C"
+    if v < 0:
+        return "D"
+    return TIPO_INT_PARA_DC.get(getattr(op, 'operacoes_tipo', None), "D")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -221,6 +231,31 @@ def analisar_ofx(
         sugestao_transferencia = _sugerir_transferencia(ofx, db, conta_efetiva, melhor)
         sugestao_tipo = _sugerir_tipo_operacao(ofx)
 
+        # Se não houve match forte na mesma conta, mas a sugestão encontrou
+        # contraparte de transferência já existente, vincula o par da mesma conta.
+        if classif != "MATCH_FORTE" and sugestao_transferencia and sugestao_transferencia.get("operacao_contraparte_id"):
+            contraparte = db.query(Operacao).filter(
+                Operacao.operacoes_id == sugestao_transferencia["operacao_contraparte_id"]
+            ).first()
+            if contraparte and contraparte.operacoes_transf_rel:
+                par_mesma_conta = db.query(Operacao).filter(
+                    Operacao.operacoes_id == contraparte.operacoes_transf_rel,
+                    Operacao.operacoes_validacao == 1,
+                ).first()
+                if par_mesma_conta and (not conta_efetiva or par_mesma_conta.operacoes_conta == conta_efetiva):
+                    fitid_par = getattr(par_mesma_conta, "operacoes_fitid", None)
+                    if not fitid_par or fitid_par == ofx.get("fitid"):
+                        score_par, detalhes_par = _calcular_score(ofx, par_mesma_conta)
+                        if fitid_par == ofx.get("fitid"):
+                            score, detalhes, melhor = score_par, detalhes_par, par_mesma_conta
+                        else:
+                            detalhes_par = detalhes_par or {"regras": []}
+                            detalhes_par.setdefault("regras", []).append("Vínculo por contraparte de transferência existente")
+                            score = max(score_par, THRESHOLD_FRACO)
+                            detalhes = detalhes_par
+                            melhor = par_mesma_conta
+                        classif = _classificar(score)
+
         resultado.append({
             "fitid":         ofx["fitid"],
             "data":          ofx["data"].isoformat(),
@@ -312,10 +347,11 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
         descricao = (payload.memo or "Importado via OFX").strip() or "Importado via OFX"
         dt_efet = datetime.combine(data_lancamento, datetime.min.time()) if payload.como_efetivado else None
 
-        # Transferência: cria par de operações vinculadas
-        if tipo_int == 4:
+        # Transferência / Investimento: cria par de operações vinculadas
+        if tipo_int in (2, 4):
+            label_tipo = "investimento" if tipo_int == 2 else "transferência"
             if not payload.conta_destino:
-                raise ValueError("Selecione a conta de destino para inserir como transferência.")
+                raise ValueError(f"Selecione a conta de destino/origem para inserir como {label_tipo}.")
             if int(payload.conta_destino) == int(conta.conta_id):
                 raise ValueError("Conta de destino deve ser diferente da conta de origem.")
 
@@ -327,7 +363,8 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
 
             from app.routers.lancamentos_utils import get_or_create_fatura, recalcular_total_fatura
 
-            grupo_id = f"TRF-OFX-{uuid.uuid4().hex[:8]}"
+            prefixo = "INV-OFX" if tipo_int == 2 else "TRF-OFX"
+            grupo_id = f"{prefixo}-{uuid.uuid4().hex[:8]}"
             # OFX D: saída da conta do extrato -> destino; OFX C: entrada na conta do extrato <- origem
             if payload.tipo == "D":
                 conta_saida_id = conta.conta_id
@@ -341,6 +378,7 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
                 conta_entrada_obj = conta
 
             # Pagamento de fatura: quando uma das pontas é cartão, vincula à fatura
+            # Recomendação A: investimento também usa par tipo 4 (conta tipo 5 identifica)
             tipo_par = 4
             fatura_entrada_id = None
             fatura_saida_id = None
@@ -754,13 +792,13 @@ def _calcular_score(ofx: dict, op: Operacao) -> tuple[int, dict]:
             score += SCORE_DATA_4A7DIAS
 
     # Tipo (C/D vs operacoes_tipo int)
-    tipo_db = TIPO_INT_PARA_DC.get(op.operacoes_tipo, "D")
+    tipo_db = _tipo_dc(op)
     tipo_compativel = tipo_db == ofx["tipo"]
     detalhes["tipo"] = "compativel" if tipo_compativel else "incompativel"
-    if tipo_compativel:
-        score += SCORE_TIPO_IGUAL
-    else:
-        score += PENALIDADE_TIPO
+    if not tipo_compativel:
+        detalhes["regras"].append("Tipo incompatível (crédito/débito)")
+        return 0, detalhes
+    score += SCORE_TIPO_IGUAL
 
     # Similaridade de descrição
     ratio = _similaridade_memo(ofx.get("memo", ""), op.operacoes_descricao or "")
@@ -823,7 +861,7 @@ def _classificar(score: int) -> str:
 def _serializar(op: Optional[Operacao]) -> Optional[dict]:
     if not op:
         return None
-    tipo_dc = TIPO_INT_PARA_DC.get(op.operacoes_tipo, "D")
+    tipo_dc = _tipo_dc(op)
     return {
         "id":                  op.operacoes_id,
         "data_lancamento":     op.operacoes_data_lancamento.isoformat() if op.operacoes_data_lancamento else None,

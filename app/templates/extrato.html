@@ -559,15 +559,28 @@
         <label class="form-label">Tipo</label>
         <div class="flex gap-4">
           <label class="flex items-center gap-2 cursor-pointer">
-            <input type="radio" name="tipo" value="1" required onchange="filterCategories('novo', this.value)"> Receita
+            <input type="radio" name="tipo" value="1" required onchange="onTipoLancamentoChange('novo', this.value)"> Receita
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
-            <input type="radio" name="tipo" value="3" required onchange="filterCategories('novo', this.value)"> Despesa
+            <input type="radio" name="tipo" value="3" required onchange="onTipoLancamentoChange('novo', this.value)"> Despesa
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
-            <input type="radio" name="tipo" value="2" required onchange="filterCategories('novo', this.value)"> Investimento
+            <input type="radio" name="tipo" value="2" required onchange="onTipoLancamentoChange('novo', this.value)"> Investimento
           </label>
         </div>
+      </div>
+
+      <div class="form-group" id="novo_destino_invest_group" style="display:none;">
+        <label class="form-label">Conta investimento / corretora (destino)</label>
+        <select name="conta_destino" id="novo_conta_destino" class="form-control">
+          <option value="">Selecione...</option>
+          <optgroup label="Investimentos">
+            {% for c in contas_todas if c.tipo_conta == 5 %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            {% endfor %}
+          </optgroup>
+        </select>
+        <small class="text-muted">Para aporte, o valor sairá da conta origem e entrará na conta de investimento.</small>
       </div>
 
       <div class="form-group">
@@ -1268,6 +1281,20 @@
     } else {
       wrap.style.display = 'none';
       hidden.value = '0';
+    }
+  }
+
+  function onTipoLancamentoChange(prefix, type) {
+    filterCategories(prefix, type);
+    const grp = document.getElementById(prefix + '_destino_invest_group');
+    if (grp) {
+      const isInv = String(type) === '2';
+      grp.style.display = isInv ? '' : 'none';
+      const sel = grp.querySelector('select');
+      if (sel) {
+        sel.required = isInv;
+        if (!isInv) sel.value = '';
+      }
     }
   }
 
