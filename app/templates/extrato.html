@@ -533,6 +533,9 @@
   <button class="btn btn-primary btn-sm" onclick="bulkConciliar()">
     Efetivar Todos
   </button>
+  <button class="btn btn-outline btn-sm" onclick="bulkConverterTransferencia()">
+    Converter p/ transferência
+  </button>
   <button class="btn btn-outline btn-sm text-danger" onclick="bulkDelete()" style="border-color: rgba(244, 63, 94, 0.3);">
     Excluir
   </button>
@@ -1537,22 +1540,30 @@
     const opId = document.getElementById('converter_op_id').value;
     const contaDestino = document.getElementById('converter_conta_destino').value;
     if (!contaDestino) return alert('Selecione uma conta.');
-    if (!confirm('Deseja converter este lançamento em transferência?')) return;
 
-    const fd = new FormData();
-    fd.append('conta_destino_id', contaDestino);
+    const ids = (opId === 'bulk') ? (_bulkConverterIds || []) : [opId];
+    if (ids.length === 0) return alert('Nenhum item selecionado.');
+    if (!confirm(`Deseja converter ${ids.length} lançamento(s) em transferência?`)) return;
+
     const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
       || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
       || '';
     const headers = {};
     if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
 
-    try {
-      const resp = await fetch(`/lancamentos/converter-para-transferencia/${opId}`, { method: 'POST', headers, body: fd });
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.sucesso) window.location.reload();
-      else alert(data.erro || 'Erro ao converter.');
-    } catch(e) { alert('Erro ao converter.'); }
+    let ok = 0, erros = [];
+    for (const id of ids) {
+      const fd = new FormData();
+      fd.append('conta_destino_id', contaDestino);
+      try {
+        const resp = await fetch(`/lancamentos/converter-para-transferencia/${id}`, { method: 'POST', headers, body: fd });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data.sucesso) ok++;
+        else erros.push(`#${id}: ${data.erro || 'erro'}`);
+      } catch(e) { erros.push(`#${id}: erro de rede`); }
+    }
+    if (erros.length) alert(`Convertidos: ${ok}. Erros:\n${erros.slice(0,10).join('\n')}`);
+    window.location.reload();
   }
 
   function toggleConverterRD() {
@@ -1761,6 +1772,18 @@
       const sa = document.getElementById('selectAllExtrato');
       if (sa) sa.checked = false;
     }
+  }
+
+  let _bulkConverterIds = [];
+
+  function bulkConverterTransferencia() {
+    const ids = Array.from(document.querySelectorAll('.op-checkbox:checked')).map(cb => cb.value);
+    if (ids.length === 0) return alert('Nenhum item selecionado.');
+    _bulkConverterIds = ids;
+    document.getElementById('converter_op_id').value = 'bulk';
+    document.getElementById('converter_conta_destino').value = '';
+    document.getElementById('labelConverterConta').innerText = 'Conta destino/origem (aplicada a todos os selecionados)';
+    openModal('modalConverterTransf');
   }
 
   async function bulkDelete() {
