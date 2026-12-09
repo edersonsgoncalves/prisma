@@ -539,6 +539,9 @@
   <button class="btn btn-outline btn-sm" onclick="bulkConverterTransferencia()">
     Converter p/ transferência
   </button>
+  <button class="btn btn-outline btn-sm" onclick="bulkInverterTransferencia()">
+    Inverter contas
+  </button>
   <button class="btn btn-outline btn-sm text-danger" onclick="bulkDelete()" style="border-color: rgba(244, 63, 94, 0.3);">
     Excluir
   </button>
@@ -1844,6 +1847,48 @@
     const label = (String(tipo) === '1') ? 'Conta de origem (de onde veio)' : 'Conta de destino (para onde foi)';
     document.getElementById('labelConverterConta').innerText = label + ' (aplicada a todos os selecionados)';
     openModal('modalConverterTransf');
+  }
+
+  async function bulkInverterTransferencia() {
+    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
+    const items = checked.map(cb => {
+      const row = cb.closest('tr');
+      const btn = row ? row.querySelector('button[data-tipo]') : null;
+      return { id: cb.dataset.id, tipo: btn ? btn.dataset.tipo : null };
+    });
+    if (items.length === 0) return alert('Nenhum item selecionado.');
+    const naoTransf = items.filter(it => String(it.tipo) !== '4');
+    if (naoTransf.length) return alert('Selecione apenas transferências para inverter em lote.');
+
+    if (!confirm(`Inverter origem/destino de ${items.length} transferência(ões)?`)) return;
+
+    const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
+      || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
+      || '';
+    const headers = {};
+    if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
+
+    let ok = 0, erros = [];
+    for (const it of items) {
+      try {
+        const resp = await fetch(`/lancamentos/editar/${it.id}`);
+        const data = await resp.json();
+        const fd = new FormData();
+        fd.append('descricao', data.descricao || '');
+        fd.append('valor', parseFloat(data.valor).toLocaleString('pt-BR', {minimumFractionDigits: 2}));
+        fd.append('data', data.data || '');
+        fd.append('conta_origem', data.conta_destino || '');
+        fd.append('conta_destino', data.conta || '');
+        fd.append('efetivado', data.efetivado ? '1' : '0');
+        if (data.data_efetivado) fd.append('data_efetivado', data.data_efetivado);
+        if (data.adicional_id) fd.append('adicional_id', data.adicional_id);
+        if (data.projeto) fd.append('projeto', String(data.projeto));
+        const r = await fetch(`/lancamentos/editar-transferencia/${it.id}`, { method: 'POST', headers, body: fd });
+        if (r.ok) ok++; else erros.push(`#${it.id}: erro`);
+      } catch(e) { erros.push(`#${it.id}: erro de rede`); }
+    }
+    if (erros.length) alert(`Invertidas: ${ok}. Erros:\n${erros.slice(0,10).join('\n')}`);
+    window.location.reload();
   }
 
   async function bulkDelete() {
