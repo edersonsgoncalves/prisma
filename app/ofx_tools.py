@@ -384,10 +384,10 @@ def efetivar_transacao(payload: EfetivarPayload, db: Session) -> dict:
             fatura_saida_id = None
             if conta_entrada_obj and conta_entrada_obj.tipo_conta == 4:
                 tipo_par = 0
-                fatura_entrada_id = get_or_create_fatura(db, conta_entrada_id, data_lancamento)
+                fatura_entrada_id = get_or_create_fatura(db, conta_entrada_id, data_lancamento, pagamento=True)
             if conta_saida_obj and conta_saida_obj.tipo_conta == 4:
                 tipo_par = 0
-                fatura_saida_id = get_or_create_fatura(db, conta_saida_id, data_lancamento)
+                fatura_saida_id = get_or_create_fatura(db, conta_saida_id, data_lancamento, pagamento=True)
 
             op_saida = Operacao(
                 operacoes_data_lancamento=data_lancamento,
