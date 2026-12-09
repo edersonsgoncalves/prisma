@@ -553,7 +553,7 @@
         <label class="form-label">Conta</label>
         <select name="conta" class="form-control" required>
           {% for c in contas_todas %}
-          <option value="{{ c.conta_id }}" {{ 'selected' if conta_id and (conta_id == c.conta_id or conta_id|string == c.conta_id|string) }}>{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}" {{ 'selected' if conta_id and (conta_id == c.conta_id or conta_id|string == c.conta_id|string) }}>{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta, '') }})</option>
           {% endfor %}
         </select>
       </div>
@@ -579,7 +579,7 @@
           <option value="">Selecione...</option>
           <optgroup label="Investimentos">
             {% for c in contas_todas if c.tipo_conta == 5 %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
         </select>
@@ -733,7 +733,7 @@
         <label class="form-label">Conta de Origem (Saída)</label>
         <select name="conta" class="form-control" required>
           {% for a in contas_todas %}
-          <option value="{{ a.conta_id }}" {{ 'selected' if conta_id and (conta_id == a.conta_id or conta_id|string == a.conta_id|string) }}>{{ a.nome_conta }}</option>
+          <option value="{{ a.conta_id }}" {{ 'selected' if conta_id and (conta_id == a.conta_id or conta_id|string == a.conta_id|string) }}>{{ a.nome_conta }} ({{ tipos_conta_map.get(a.tipo_conta, '') }})</option>
           {% endfor %}
         </select>
       </div>
@@ -742,7 +742,7 @@
         <select name="conta_destino" class="form-control" required>
           <option value="">Selecione o destino...</option>
           {% for c in contas_todas %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta, '') }})</option>
           {% endfor %}
         </select>
       </div>
@@ -969,7 +969,7 @@
           <select id="rd_convert_destino" class="form-control">
             <option value="">Selecione...</option>
             {% for c in contas_todas %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </select>
         </div>
@@ -1015,22 +1015,22 @@
             <option value="">Selecione...</option>
             <optgroup label="Contas Correntes">
               {% for c in contas_todas if c.tipo_conta == 1 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
             <optgroup label="Dinheiro">
               {% for c in contas_todas if c.tipo_conta == 2 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
             <optgroup label="Financeiro">
               {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
             <optgroup label="Investimentos">
               {% for c in contas_todas if c.tipo_conta == 5 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
           </select>
@@ -1041,22 +1041,22 @@
             <option value="">Selecione...</option>
             <optgroup label="Contas Correntes">
               {% for c in contas_todas if c.tipo_conta == 1 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
             <optgroup label="Dinheiro">
               {% for c in contas_todas if c.tipo_conta == 2 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
             <optgroup label="Financeiro">
               {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
             <optgroup label="Investimentos">
               {% for c in contas_todas if c.tipo_conta == 5 %}
-              <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
               {% endfor %}
             </optgroup>
           </select>
@@ -1141,22 +1141,22 @@
         <option value="">Selecione...</option>
         <optgroup label="Contas Correntes">
           {% for c in contas_todas if c.tipo_conta == 1 %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
         <optgroup label="Dinheiro">
           {% for c in contas_todas if c.tipo_conta == 2 %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
         <optgroup label="Financeiro">
           {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
         <optgroup label="Investimentos">
           {% for c in contas_todas if c.tipo_conta == 5 %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
       </select>
@@ -1203,22 +1203,22 @@
           <option value="">Selecione...</option>
           <optgroup label="Contas Correntes">
             {% for c in contas_todas if c.tipo_conta == 1 %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta,'Conta Corrente') }})</option>
             {% endfor %}
           </optgroup>
           <optgroup label="Dinheiro">
             {% for c in contas_todas if c.tipo_conta == 2 %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta,'Dinheiro') }})</option>
             {% endfor %}
           </optgroup>
           <optgroup label="Financeiro">
             {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta,'Financeiro') }})</option>
             {% endfor %}
           </optgroup>
           <optgroup label="Investimentos">
             {% for c in contas_todas if c.tipo_conta == 5 %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta,'Investimentos') }})</option>
             {% endfor %}
           </optgroup>
         </select>

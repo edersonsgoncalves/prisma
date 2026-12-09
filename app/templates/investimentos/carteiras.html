@@ -38,7 +38,7 @@
         <label class="form-label">Conta financeira vinculada <span class="text-muted" style="font-weight:400;">(para aportes/resgates)</span></label>
         <select class="form-control" name="conta_financeira_id">
           <option value="">(sem vínculo)</option>
-          {% for c in contas %}<option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>{% endfor %}
+          {% for c in contas %}<option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>{% endfor %}
         </select>
         <small class="text-muted">Necessária para integração automática de transferências em APORTE/RESGATE.</small>
       </div>

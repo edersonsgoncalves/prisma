@@ -162,7 +162,7 @@ tr.row-credito td { background: rgba(16,185,129,.03); }
       <select id="selConta" class="form-control" required>
         <option value="">— selecione o cartão titular —</option>
         {% for c in cartoes %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
         {% endfor %}
       </select>
       <span style="font-size:11px; color:var(--text-muted);">Usado para vincular a fatura. Os lançamentos de adicionais serão associados ao portador correto.</span>
@@ -438,7 +438,7 @@ function optionsContasAgrupadas(selectedId) {
     html += `<optgroup label="${g.label}">`;
     for (const c of itens) {
       const sel = (String(selectedId || '') === String(c.id)) ? ' selected' : '';
-      html += `<option value="${c.id}"${sel}>${esc(c.nome)}</option>`;
+      html += `<option value="${c.id}"${sel}>${esc(c.nome)} (${g.label})</option>`;
     }
     html += '</optgroup>';
   }
