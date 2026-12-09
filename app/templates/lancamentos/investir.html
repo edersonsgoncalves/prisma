@@ -45,7 +45,7 @@
         <select name="conta_externa_id" class="form-control" required>
           <option value="">Selecione...</option>
           {% for c in contas %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </select>
       </div>

@@ -287,7 +287,7 @@
           <option value="">Selecione...</option>
           <optgroup label="Investimentos">
             {% for c in contas_todas if c.tipo_conta == 5 %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
         </select>
@@ -468,7 +468,7 @@
           <select id="convert_conta_destino" class="form-control">
             <option value="">Selecione...</option>
             {% for c in contas_todas %}
-            <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </select>
         </div>
@@ -606,7 +606,7 @@
         <label class="form-label">Conta de Origem (Saída)</label>
         <select name="conta" class="form-control" required>
           {% for a in contas_todas %}
-          <option value="{{ a.conta_id }}" {{ 'selected' if a.conta_id|int == conta.conta_id|int }}>{{ a.nome_conta }}</option>
+          <option value="{{ a.conta_id }}" {{ 'selected' if a.conta_id|int == conta.conta_id|int }}>{{ a.nome_conta }} ({% if a.tipo_conta == 1 %}Conta Corrente{% elif a.tipo_conta == 2 %}Dinheiro{% elif a.tipo_conta in [3,6] %}Financeiro{% elif a.tipo_conta == 4 %}Cartão{% elif a.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </select>
       </div>
@@ -615,7 +615,7 @@
         <select name="conta_destino" class="form-control" required>
           <option value="">Selecione o destino...</option>
           {% for c in contas_todas %}
-          <option value="{{ c.conta_id }}">{{ c.nome_conta }}</option>
+          <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </select>
       </div>

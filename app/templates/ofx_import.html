@@ -164,27 +164,27 @@
         <option value="">— Selecione a conta —</option>
         <optgroup label="Contas Correntes">
           {% for conta in contas if conta.tipo_conta == 1 %}
-          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
         <optgroup label="Dinheiro">
           {% for conta in contas if conta.tipo_conta == 2 %}
-          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
         <optgroup label="Financeiro">
           {% for conta in contas if conta.tipo_conta == 3 or conta.tipo_conta == 6 %}
-          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
         <optgroup label="Investimentos">
           {% for conta in contas if conta.tipo_conta == 5 %}
-          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
         <optgroup label="Cartões">
           {% for conta in contas if conta.tipo_conta == 4 %}
-          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+          <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </optgroup>
       </select>
@@ -232,27 +232,27 @@
           <option value="">— Selecione a conta —</option>
           <optgroup label="Contas Correntes">
             {% for conta in contas if conta.tipo_conta == 1 %}
-            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
           <optgroup label="Dinheiro">
             {% for conta in contas if conta.tipo_conta == 2 %}
-            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
           <optgroup label="Financeiro">
             {% for conta in contas if conta.tipo_conta == 3 or conta.tipo_conta == 6 %}
-            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
           <optgroup label="Investimentos">
             {% for conta in contas if conta.tipo_conta == 5 %}
-            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
           <optgroup label="Cartões">
             {% for conta in contas if conta.tipo_conta == 4 %}
-            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }}</option>
+            <option value="{{ conta.conta_id }}">{{ conta.nome_conta }} ({% if conta.tipo_conta == 1 %}Conta Corrente{% elif conta.tipo_conta == 2 %}Dinheiro{% elif conta.tipo_conta in [3,6] %}Financeiro{% elif conta.tipo_conta == 4 %}Cartão{% elif conta.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
         </select>
@@ -523,7 +523,7 @@ function contasDestinoOptions(selectedId, ofxTipo) {
     html += `<optgroup label="${g.label}">`;
     for (const c of itens) {
       const sel = (String(selectedId || '') === String(c.id)) ? ' selected' : '';
-      html += `<option value="${c.id}"${sel}>${esc(c.nome)}</option>`;
+      html += `<option value="${c.id}"${sel}>${esc(c.nome)} (${g.label})</option>`;
     }
     html += '</optgroup>';
   }
