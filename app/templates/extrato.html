@@ -1777,12 +1777,28 @@
   let _bulkConverterIds = [];
 
   function bulkConverterTransferencia() {
-    const ids = Array.from(document.querySelectorAll('.op-checkbox:checked')).map(cb => cb.value);
+    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
+    const ids = checked.map(cb => cb.dataset.id);
     if (ids.length === 0) return alert('Nenhum item selecionado.');
+
+    const tipos = [...new Set(checked.map(cb => {
+      const row = cb.closest('tr');
+      const btn = row ? row.querySelector('button[data-tipo]') : null;
+      return btn ? btn.dataset.tipo : null;
+    }).filter(Boolean))];
+    if (tipos.length > 1) {
+      return alert('Selecione apenas lançamentos do mesmo tipo (ex.: só despesas ou só receitas) para converter em lote.');
+    }
+    if (tipos.length === 1 && !['1','2','3'].includes(tipos[0])) {
+      return alert('Apenas lançamentos simples (receita/despesa/investimento) podem ser convertidos.');
+    }
+
     _bulkConverterIds = ids;
     document.getElementById('converter_op_id').value = 'bulk';
     document.getElementById('converter_conta_destino').value = '';
-    document.getElementById('labelConverterConta').innerText = 'Conta destino/origem (aplicada a todos os selecionados)';
+    const tipo = tipos[0] || '3';
+    const label = (String(tipo) === '1') ? 'Conta de origem (de onde veio)' : 'Conta de destino (para onde foi)';
+    document.getElementById('labelConverterConta').innerText = label + ' (aplicada a todos os selecionados)';
     openModal('modalConverterTransf');
   }
 
