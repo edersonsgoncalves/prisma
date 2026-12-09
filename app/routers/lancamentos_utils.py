@@ -15,10 +15,12 @@ def log_evento(db: Session, acao: str, entidade: str, entidade_id: int, detalhes
     )
     db.add(log)
 
-def get_or_create_fatura(db: Session, cartao_id: int, data_original: date) -> int:
+def get_or_create_fatura(db: Session, cartao_id: int, data_original: date, pagamento: bool = False) -> int:
     """
     Localiza a fatura aberta para o cartão e data informados.
     Se não encontrar, cria uma nova seguindo o dia de fechamento do cartão.
+    Para pagamentos (pagamento=True), prefere a fatura aberta do cartão (pagamento costuma
+    quitar a fatura em aberto) e não aplica rollover de fechamento por dia.
     """
     cartao = db.query(ContaBancaria).filter(ContaBancaria.conta_id == cartao_id).first()
     if not cartao:
@@ -27,12 +29,24 @@ def get_or_create_fatura(db: Session, cartao_id: int, data_original: date) -> in
     dia_fechamento = cartao.contas_cartao_fechamento or 1
     dia_vencimento = cartao.contas_prev_debito or 10
 
-    if data_original.day >= dia_fechamento:
-        mes_ref = data_original.month % 12 + 1
-        ano_ref = data_original.year + (1 if data_original.month == 12 else 0)
-    else:
+    if pagamento:
+        # Preferir fatura aberta mais antiga (normalmente a que está sendo paga).
+        fatura_aberta = db.query(FaturaCartao).filter(
+            FaturaCartao.conta_id == cartao_id,
+            FaturaCartao.fechado == 0
+        ).order_by(FaturaCartao.mes_referencia.asc(), FaturaCartao.fatura_id.asc()).first()
+        if fatura_aberta:
+            return fatura_aberta.fatura_id
+        # Sem fatura aberta: usa mês da data sem rollover de fechamento.
         mes_ref = data_original.month
         ano_ref = data_original.year
+    else:
+        if data_original.day >= dia_fechamento:
+            mes_ref = data_original.month % 12 + 1
+            ano_ref = data_original.year + (1 if data_original.month == 12 else 0)
+        else:
+            mes_ref = data_original.month
+            ano_ref = data_original.year
 
     data_ref = date(ano_ref, mes_ref, 1)
 
