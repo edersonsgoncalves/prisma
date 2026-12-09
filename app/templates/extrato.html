@@ -473,6 +473,9 @@
                 {% if not op.operacoes_transf_rel and op.operacoes_tipo in [1,2,3] %}
                 <button type="button" onclick="openConverterModal('{{ op.operacoes_id }}', '{{ op.operacoes_tipo }}')">Converter p/ transferência</button>
                 {% endif %}
+                {% if op.operacoes_transf_rel and op.operacoes_tipo == 4 %}
+                <button type="button" onclick="inverterTransferenciaRapida('{{ op.operacoes_id }}')">Inverter contas</button>
+                {% endif %}
                 <button type="button"
                   data-id="{{ op.operacoes_id }}"
                   data-desc="{{ op.operacoes_descricao }}"
@@ -734,15 +737,17 @@
     <div class="form-grid-2">
       <div class="form-group">
         <label class="form-label">Conta de Origem (Saída)</label>
-        <select name="conta" class="form-control" required>
+        <select name="conta" id="nova_transf_origem" class="form-control" required>
           {% for a in contas_todas %}
           <option value="{{ a.conta_id }}" {{ 'selected' if conta_id and (conta_id == a.conta_id or conta_id|string == a.conta_id|string) }}>{{ a.nome_conta }} ({{ tipos_conta_map.get(a.tipo_conta, '') }})</option>
           {% endfor %}
         </select>
       </div>
       <div class="form-group">
-        <label class="form-label">Conta de Destino (Entrada)</label>
-        <select name="conta_destino" class="form-control" required>
+        <label class="form-label">Conta de Destino (Entrada)
+          <button type="button" class="btn btn-ghost btn-sm" style="padding:0 6px; margin-left:6px;" onclick="swapSelectValues('nova_transf_origem','nova_transf_destino')" title="Inverter contas">⇄ Inverter</button>
+        </label>
+        <select name="conta_destino" id="nova_transf_destino" class="form-control" required>
           <option value="">Selecione o destino...</option>
           {% for c in contas_todas %}
           <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta, '') }})</option>
@@ -1039,7 +1044,9 @@
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Conta Destino</label>
+          <label class="form-label">Conta Destino
+            <button type="button" class="btn btn-ghost btn-sm" style="padding:0 6px; margin-left:6px;" onclick="swapSelectValues('edit_transf_origem','edit_transf_destino')" title="Inverter contas">⇄ Inverter</button>
+          </label>
           <select name="conta_destino" id="edit_transf_destino" class="form-control" required>
             <option value="">Selecione...</option>
             <optgroup label="Contas Correntes">
@@ -1330,6 +1337,41 @@
       wrap.style.display = 'none';
       hidden.value = '0';
     }
+  }
+
+  async function inverterTransferenciaRapida(id) {
+    if (!confirm('Inverter conta de origem e destino desta transferência?')) return;
+    try {
+      const resp = await fetch(`/lancamentos/editar/${id}`);
+      const data = await resp.json();
+      const fd = new FormData();
+      fd.append('descricao', data.descricao || '');
+      fd.append('valor', parseFloat(data.valor).toLocaleString('pt-BR', {minimumFractionDigits: 2}));
+      fd.append('data', data.data || '');
+      fd.append('conta_origem', data.conta_destino || '');
+      fd.append('conta_destino', data.conta || '');
+      fd.append('efetivado', data.efetivado ? '1' : '0');
+      if (data.data_efetivado) fd.append('data_efetivado', data.data_efetivado);
+      if (data.adicional_id) fd.append('adicional_id', data.adicional_id);
+      if (data.projeto) fd.append('projeto', String(data.projeto));
+      const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
+        || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
+        || '';
+      const headers = {};
+      if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
+      const r = await fetch(`/lancamentos/editar-transferencia/${id}`, { method: 'POST', headers, body: fd });
+      if (r.ok) window.location.reload();
+      else alert('Erro ao inverter transferência.');
+    } catch(e) { alert('Erro ao inverter transferência.'); }
+  }
+
+  function swapSelectValues(aId, bId) {
+    const a = document.getElementById(aId);
+    const b = document.getElementById(bId);
+    if (!a || !b) return;
+    const tmp = a.value;
+    a.value = b.value;
+    b.value = tmp;
   }
 
   function onTipoLancamentoChange(prefix, type) {

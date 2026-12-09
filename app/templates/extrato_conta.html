@@ -524,7 +524,9 @@
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Conta Destino</label>
+          <label class="form-label">Conta Destino
+            <button type="button" class="btn btn-ghost btn-sm" style="padding:0 6px; margin-left:6px;" onclick="swapSelectValues('edit_transf_origem','edit_transf_destino')" title="Inverter contas">⇄ Inverter</button>
+          </label>
           <select name="conta_destino" id="edit_transf_destino" class="form-control" required>
             <option value="">Selecione...</option>
             <optgroup label="Contas Correntes">
@@ -710,6 +712,15 @@
     // Pré-seleciona a conta de origem com a conta atual da página
     var sel = document.querySelector('#modalNovaTransferencia select[name="conta"]');
     if (sel) sel.value = '{{ conta.conta_id }}';
+  }
+
+  function swapSelectValues(aId, bId) {
+    const a = document.getElementById(aId);
+    const b = document.getElementById(bId);
+    if (!a || !b) return;
+    const tmp = a.value;
+    a.value = b.value;
+    b.value = tmp;
   }
 
   function onTipoLancamentoChangeConta(type) {
