@@ -8,6 +8,7 @@ Sem dependência de banco de dados: tudo opera sobre estruturas simples
 para permitir testes unitários rápidos (pytest sem DB).
 """
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Dict, Iterable, List, Optional, Union
 
@@ -56,12 +57,20 @@ class FilhoDetalhe:
     conta_destino: Optional[int] = None
     descricao: str = ""
     categoria: Optional[int] = None
+    data: Optional[date] = None
 
     @classmethod
     def de_dict(cls, dados: dict) -> "FilhoDetalhe":
         destino = dados.get("conta_destino")
         categoria = dados.get("categoria")
         valor = parse_valor(dados.get("valor"))
+        data_raw = dados.get("data")
+        data_filho = None
+        if data_raw:
+            try:
+                data_filho = date.fromisoformat(str(data_raw))
+            except ValueError:
+                data_filho = None
         return cls(
             tipo=int(dados.get("tipo") or 0),
             conta=int(dados.get("conta") or 0),
@@ -69,6 +78,7 @@ class FilhoDetalhe:
             conta_destino=int(destino) if destino not in (None, "", 0, "0") else None,
             descricao=str(dados.get("descricao") or ""),
             categoria=int(categoria) if categoria not in (None, "", 0, "0") else None,
+            data=data_filho,
         )
 
 

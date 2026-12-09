@@ -468,6 +468,12 @@ async def deletar_serie(
 async def deletar(request: Request, op_id: int, db=Depends(get_db), sessao=Depends(require_login)):
     op = db.query(Operacao).filter(Operacao.operacoes_id == op_id).first()
     if op:
+        # Lançamento agrupado: respeita o agrupamento antes do fluxo comum
+        from app import agrupamento_service as _agrup
+        if _agrup.excluir_com_agrupamento(db, op, usuario_id=sessao.get("id")):
+            redirecionar = request.headers.get("referer") or "/extrato"
+            return RedirectResponse(url=redirecionar, status_code=303)
+
         fat_id = op.operacoes_fatura
         rel_fat_id = None
         desc_backup = op.operacoes_descricao
@@ -567,6 +573,36 @@ async def editar(
     op = db.query(Operacao).filter(Operacao.operacoes_id == op_id).first()
     if not op:
         redirecionar = next_url or request.headers.get("referer") or "/dashboard"
+        return RedirectResponse(url=redirecionar, status_code=303)
+
+    # Lançamento agrupado: pai (valor travado) e detalhes passam pelo serviço
+    # para manter conservação Σ filhos = valor pai.
+    if op.operacoes_agrupado or op.operacoes_pai_id:
+        from app import agrupamento_service as _agrup
+        redirecionar = next_url or request.headers.get("referer") or "/extrato"
+        try:
+            if op.operacoes_agrupado:
+                _agrup.editar_pai(
+                    db, op,
+                    descricao=descricao, data=data, categoria=categoria,
+                    projeto=projeto, efetivado=efetivado,
+                    data_efetivado=data_efetivado,
+                    usuario_id=sessao.get("id"),
+                )
+            else:
+                filho = _agrup.filho_primario_de(db, op)
+                _agrup.editar_filho(
+                    db, filho,
+                    {
+                        "tipo": tipo, "conta": conta, "valor": valor,
+                        "descricao": descricao, "categoria": categoria,
+                        "data": data,
+                    },
+                    usuario_id=sessao.get("id"),
+                )
+        except _agrup.AgrupamentoError:
+            # Volta sem alterar nada (mensagem exibida no modal de detalhamento)
+            return RedirectResponse(url=redirecionar, status_code=303)
         return RedirectResponse(url=redirecionar, status_code=303)
 
         
@@ -851,6 +887,12 @@ async def converter_para_transferencia(
     if not op:
         return JSONResponse(status_code=404, content={"erro": "Lançamento não encontrado"})
 
+    if op.operacoes_agrupado or op.operacoes_pai_id:
+        return JSONResponse(
+            status_code=400,
+            content={"erro": "Lançamento agrupado não pode ser convertido em transferência."},
+        )
+
     if op.operacoes_transf_rel:
         return JSONResponse(status_code=400, content={"erro": "Este lançamento já é uma transferência"})
 
@@ -960,6 +1002,11 @@ async def deletar_massa(
     for op_id in op_ids:
         op = db.query(Operacao).filter(Operacao.operacoes_id == op_id).first()
         if op:
+            # Lançamento agrupado: remove o grupo ou só o detalhe (recalcula o pai)
+            from app import agrupamento_service as _agrup
+            if _agrup.excluir_com_agrupamento(db, op, usuario_id=sessao.get("id")):
+                continue
+
             if op.operacoes_fatura: faturas_recalc.add(op.operacoes_fatura)
             
             ids_del = [op.operacoes_id]
