@@ -234,6 +234,17 @@ class Operacao(Base):
     operacoes_adicional_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("cartoes_adicionais.adicional_id"), nullable=True
     )
+    # Lançamento agrupado (pai + detalhes):
+    # - operacoes_pai_id: preenchido no filho, aponta para o lançamento pai
+    # - operacoes_agrupado=1: marca o pai (valor derivado da soma dos filhos)
+    # - operacoes_sem_saldo=1: perna de filho coberta pela conta do pai (não soma em saldos)
+    operacoes_pai_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    operacoes_agrupado: Mapped[Optional[int]] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    operacoes_sem_saldo: Mapped[Optional[int]] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
 
     # Relacionamentos
     conta: Mapped[Optional[ContaBancaria]] = relationship(back_populates="operacoes")
@@ -253,6 +264,19 @@ class Operacao(Base):
         "Operacao",
         primaryjoin="Operacao.operacoes_transf_rel == Operacao.operacoes_id",
         foreign_keys=[operacoes_transf_rel],
+        remote_side=[operacoes_id],
+        viewonly=True,
+    )
+    filhos: Mapped[List["Operacao"]] = relationship(
+        "Operacao",
+        primaryjoin="Operacao.operacoes_pai_id == Operacao.operacoes_id",
+        foreign_keys=[operacoes_pai_id],
+        viewonly=True,
+    )
+    pai: Mapped[Optional["Operacao"]] = relationship(
+        "Operacao",
+        primaryjoin="Operacao.operacoes_pai_id == Operacao.operacoes_id",
+        foreign_keys=[operacoes_pai_id],
         remote_side=[operacoes_id],
         viewonly=True,
     )
