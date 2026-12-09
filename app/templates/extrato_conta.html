@@ -550,6 +550,9 @@
           </select>
         </div>
       </div>
+      <div class="form-group" style="margin-top:-6px;">
+        <button type="button" class="btn btn-sm btn-ghost" onclick="swapSelectValues('edit_transf_origem','edit_transf_destino')" title="Inverter contas">⇄ Inverter contas</button>
+      </div>
       <!-- Efetivado (transferência) -->
       <div class="form-group">
         <label class="form-label">Status</label>
@@ -604,7 +607,7 @@
     <div class="form-grid-2">
       <div class="form-group">
         <label class="form-label">Conta de Origem (Saída)</label>
-        <select name="conta" class="form-control" required>
+        <select name="conta" id="nova_transf_origem" class="form-control" required>
           {% for a in contas_todas %}
           <option value="{{ a.conta_id }}" {{ 'selected' if a.conta_id|int == conta.conta_id|int }}>{{ a.nome_conta }} ({% if a.tipo_conta == 1 %}Conta Corrente{% elif a.tipo_conta == 2 %}Dinheiro{% elif a.tipo_conta in [3,6] %}Financeiro{% elif a.tipo_conta == 4 %}Cartão{% elif a.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
@@ -612,13 +615,16 @@
       </div>
       <div class="form-group">
         <label class="form-label">Conta de Destino (Entrada)</label>
-        <select name="conta_destino" class="form-control" required>
+        <select name="conta_destino" id="nova_transf_destino" class="form-control" required>
           <option value="">Selecione o destino...</option>
           {% for c in contas_todas %}
           <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
           {% endfor %}
         </select>
       </div>
+    </div>
+    <div class="form-group" style="margin-top:-6px;">
+      <button type="button" class="btn btn-sm btn-ghost" onclick="swapSelectValues('nova_transf_origem','nova_transf_destino')" title="Inverter contas">⇄ Inverter contas</button>
     </div>
 
     <div class="form-group mb-4">
@@ -710,6 +716,15 @@
     // Pré-seleciona a conta de origem com a conta atual da página
     var sel = document.querySelector('#modalNovaTransferencia select[name="conta"]');
     if (sel) sel.value = '{{ conta.conta_id }}';
+  }
+
+  function swapSelectValues(aId, bId) {
+    const a = document.getElementById(aId);
+    const b = document.getElementById(bId);
+    if (!a || !b) return;
+    const tmp = a.value;
+    a.value = b.value;
+    b.value = tmp;
   }
 
   function onTipoLancamentoChangeConta(type) {

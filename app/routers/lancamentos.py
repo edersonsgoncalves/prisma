@@ -861,7 +861,7 @@ async def converter_para_transferencia(
     # Se era Receita, a 'conta' atual recebeu dinheiro. Então na transferência ela é o DESTINO.
     # Se era Despesa, a 'conta' atual pagou dinheiro. Então na transferência ela é a ORIGEM.
     
-    nova_descricao = f"Transferência: {op.operacoes_descricao}"
+    nova_descricao = op.operacoes_descricao or "Transferência"
     grupo_id = op.operacoes_grupo_id or f"TRF-CONV-{uuid.uuid4().hex[:8]}"
 
     # Criamos a contraparte
