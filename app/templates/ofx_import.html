@@ -1245,7 +1245,7 @@ async function executarImportacao() {
           memo:           t.memo,
           match_id:       t.matchDb ? t.matchDb.id : null,
           conta_id:       contaId ? parseInt(contaId) : null,
-          conta_destino:  (t.acao === 'inserir' && tipoOperacao === 4 && t.conta_destino) ? parseInt(t.conta_destino, 10) : null,
+          conta_destino:  (t.acao === 'inserir' && (tipoOperacao === 4 || tipoOperacao === 2) && t.conta_destino) ? parseInt(t.conta_destino, 10) : null,
           tipo_operacao:  tipoOperacao,
           como_efetivado: comoEfetivado,
         }),

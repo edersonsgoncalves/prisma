@@ -1143,6 +1143,21 @@
 </div>
 
 <!-- Modal Converter em Transferência (rápido) -->
+<!-- Modal de confirmação/aviso -->
+<div class="modal-backdrop" id="modalConfirm">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modalConfirmTitle">Confirmar</h2>
+      <button class="modal-close" onclick="resolveConfirmModal(false)">&times;</button>
+    </div>
+    <p id="modalConfirmMsg" style="margin: 8px 0 20px; color: var(--text-muted); line-height:1.5;"></p>
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn-ghost" id="modalConfirmCancel" onclick="resolveConfirmModal(false)">Cancelar</button>
+      <button type="button" class="btn btn-primary" id="modalConfirmOk" onclick="resolveConfirmModal(true)">Confirmar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="modalConverterTransf">
   <div class="modal">
     <div class="modal-header">
@@ -1344,8 +1359,33 @@
     }
   }
 
+  let _confirmModalResolver = null;
+  function showConfirmModal(msg, opts={}) {
+    document.getElementById('modalConfirmTitle').innerText = opts.title || 'Confirmar';
+    document.getElementById('modalConfirmMsg').innerText = msg;
+    const okBtn = document.getElementById('modalConfirmOk');
+    okBtn.innerText = opts.okText || 'Confirmar';
+    okBtn.className = 'btn ' + (opts.danger ? 'btn-danger' : 'btn-primary');
+    document.getElementById('modalConfirmCancel').innerText = opts.cancelText || 'Cancelar';
+    document.getElementById('modalConfirmCancel').style.display = opts.alertOnly ? 'none' : '';
+    openModal('modalConfirm');
+    return new Promise(resolve => { _confirmModalResolver = resolve; });
+  }
+  function resolveConfirmModal(val) {
+    closeModal('modalConfirm');
+    if (_confirmModalResolver) { const r = _confirmModalResolver; _confirmModalResolver = null; r(val); }
+  }
+  function showAlertModal(msg, opts={}) {
+    return showConfirmModal(msg, { title: opts.title || 'Aviso', okText: opts.okText || 'OK', alertOnly: true });
+  }
+  // Fecha confirm modal ao clicar no backdrop
+  document.addEventListener('click', function(e) {
+    const m = document.getElementById('modalConfirm');
+    if (m && e.target === m && _confirmModalResolver) resolveConfirmModal(false);
+  });
+
   async function inverterTransferenciaRapida(id) {
-    if (!confirm('Inverter conta de origem e destino desta transferência?')) return;
+    if (!await showConfirmModal('Inverter conta de origem e destino desta transferência?', { title: 'Inverter contas', okText: 'Inverter' })) return;
     try {
       const resp = await fetch(`/lancamentos/editar/${id}`);
       const data = await resp.json();
@@ -1366,8 +1406,8 @@
       if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
       const r = await fetch(`/lancamentos/editar-transferencia/${id}`, { method: 'POST', headers, body: fd });
       if (r.ok) window.location.reload();
-      else alert('Erro ao inverter transferência.');
-    } catch(e) { alert('Erro ao inverter transferência.'); }
+      else await showAlertModal('Erro ao inverter transferência.', { title: 'Erro' });
+    } catch(e) { await showAlertModal('Erro ao inverter transferência.', { title: 'Erro' }); }
   }
 
   function swapSelectValues(aId, bId) {
@@ -1586,11 +1626,11 @@
   async function executarConversaoRapida() {
     const opId = document.getElementById('converter_op_id').value;
     const contaDestino = document.getElementById('converter_conta_destino').value;
-    if (!contaDestino) return alert('Selecione uma conta.');
+    if (!contaDestino) return showAlertModal('Selecione uma conta.', { title: 'Atenção' });
 
     const ids = (opId === 'bulk') ? (_bulkConverterIds || []) : [opId];
-    if (ids.length === 0) return alert('Nenhum item selecionado.');
-    if (!confirm(`Deseja converter ${ids.length} lançamento(s) em transferência?`)) return;
+    if (ids.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
+    if (!await showConfirmModal(`Deseja converter ${ids.length} lançamento(s) em transferência?`, { title: 'Converter para transferência', okText: 'Converter' })) return;
 
     const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
       || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
@@ -1609,7 +1649,7 @@
         else erros.push(`#${id}: ${data.erro || 'erro'}`);
       } catch(e) { erros.push(`#${id}: erro de rede`); }
     }
-    if (erros.length) alert(`Convertidos: ${ok}. Erros:\n${erros.slice(0,10).join('\n')}`);
+    if (erros.length) { await showAlertModal(`Convertidos: ${ok}. Erros:\n${erros.slice(0,10).join('\n')}`, { title: 'Concluído com erros' }); }
     window.location.reload();
   }
 
@@ -1823,10 +1863,10 @@
 
   let _bulkConverterIds = [];
 
-  function bulkConverterTransferencia() {
+  async function bulkConverterTransferencia() {
     const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
     const ids = checked.map(cb => cb.dataset.id);
-    if (ids.length === 0) return alert('Nenhum item selecionado.');
+    if (ids.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
 
     const tipos = [...new Set(checked.map(cb => {
       const row = cb.closest('tr');
@@ -1834,10 +1874,10 @@
       return btn ? btn.dataset.tipo : null;
     }).filter(Boolean))];
     if (tipos.length > 1) {
-      return alert('Selecione apenas lançamentos do mesmo tipo (ex.: só despesas ou só receitas) para converter em lote.');
+      return showAlertModal('Selecione apenas lançamentos do mesmo tipo (ex.: só despesas ou só receitas) para converter em lote.', { title: 'Atenção' });
     }
     if (tipos.length === 1 && !['1','2','3'].includes(tipos[0])) {
-      return alert('Apenas lançamentos simples (receita/despesa/investimento) podem ser convertidos.');
+      return showAlertModal('Apenas lançamentos simples (receita/despesa/investimento) podem ser convertidos.', { title: 'Atenção' });
     }
 
     _bulkConverterIds = ids;
@@ -1856,11 +1896,11 @@
       const btn = row ? row.querySelector('button[data-tipo]') : null;
       return { id: cb.dataset.id, tipo: btn ? btn.dataset.tipo : null };
     });
-    if (items.length === 0) return alert('Nenhum item selecionado.');
+    if (items.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
     const naoTransf = items.filter(it => String(it.tipo) !== '4');
-    if (naoTransf.length) return alert('Selecione apenas transferências para inverter em lote.');
+    if (naoTransf.length) return showAlertModal('Selecione apenas transferências para inverter em lote.', { title: 'Atenção' });
 
-    if (!confirm(`Inverter origem/destino de ${items.length} transferência(s)?`)) return;
+    if (!await showConfirmModal(`Inverter origem/destino de ${items.length} transferência(s)?`, { title: 'Inverter contas', okText: 'Inverter' })) return;
 
     const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
       || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
@@ -1887,13 +1927,14 @@
         if (r.ok) ok++; else erros.push(`#${it.id}: erro`);
       } catch(e) { erros.push(`#${it.id}: erro de rede`); }
     }
-    if (erros.length) alert(`Invertidas: ${ok}. Erros:\n${erros.slice(0,10).join('\n')}`);
+    if (erros.length) { await showAlertModal(`Invertidas: ${ok}. Erros:\n${erros.slice(0,10).join('\n')}`, { title: 'Concluído com erros' }); }
     window.location.reload();
   }
 
   async function bulkDelete() {
-    if (!confirm('Excluir todos os lançamentos selecionados?')) return;
     const ids = Array.from(document.querySelectorAll('.row-checkbox:checked')).map(c => c.dataset.id);
+    if (ids.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
+    if (!await showConfirmModal('Excluir todos os lançamentos selecionados?', { title: 'Excluir lançamentos', okText: 'Excluir', danger: true })) return;
     
     const form = document.createElement('form');
     form.method = 'POST';
