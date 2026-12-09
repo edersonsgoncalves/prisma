@@ -1860,7 +1860,7 @@
     const naoTransf = items.filter(it => String(it.tipo) !== '4');
     if (naoTransf.length) return alert('Selecione apenas transferências para inverter em lote.');
 
-    if (!confirm(`Inverter origem/destino de ${items.length} transferência(ões)?`)) return;
+    if (!confirm(`Inverter origem/destino de ${items.length} transferência(s)?`)) return;
 
     const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
       || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
