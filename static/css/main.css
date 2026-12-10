@@ -891,6 +891,11 @@ select.form-control {
   transition: opacity 0.2s ease;
 }
 
+/* Modal de confirmação/alerta deve ficar acima de outros modais abertos */
+#modalConfirm {
+  z-index: 400;
+}
+
 .modal-backdrop.open {
   opacity: 1;
   pointer-events: all;
