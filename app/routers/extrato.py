@@ -11,9 +11,24 @@ from sqlalchemy import func, and_, or_, extract, case
 
 from app.database import get_db
 from app.auth import require_login
+from app.agrupamento_rules import tipos_filho_permitidos
+from app.saldo_helper import com_saldo
 from app.models import Operacao, ContaBancaria, Categoria, FaturaCartao, Projeto
 
 router = APIRouter(prefix="/extrato", tags=["extrato"])
+
+
+def _detalhes_agrupados(db, operacoes):
+    """Detalhes dos lançamentos agrupados da página (linha expansível).
+
+    Import local: evita ciclo de import com app.routers.__init__.
+    """
+    from app.agrupamento_service import detalhes_por_pai
+
+    return detalhes_por_pai(
+        db, [o.operacoes_id for o in operacoes if o.operacoes_agrupado]
+    )
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 # BASE_DIR = Path(__file__).resolve().parent.parent
 # templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -96,6 +111,11 @@ async def extrato_unificado(
     if status_id is not None:
         query = query.filter(Operacao.operacoes_efetivado == status_id)
 
+    # Lançamento agrupado: a perna de filho coberta pela conta do pai
+    # (sem_saldo=1) não aparece no extrato — o pai já representa o movimento
+    # real. Filhos em outras contas (sem_saldo=0) continuam aparecendo.
+    query = query.filter(com_saldo(Operacao.operacoes_sem_saldo))
+
     # Ordenação: Efetivados/Normais primeiro, Atrasados (vencidos) por último
     # Conforme solicitado: "vencidos... aparecessem exclusivamente no final da lista"
     hoje = date.today()
@@ -114,6 +134,7 @@ async def extrato_unificado(
         Operacao.operacoes_data_lancamento < date(y, m, 1),
         Operacao.operacoes_efetivado == 1,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     )
     if c:
         sa_query = sa_query.filter(Operacao.operacoes_conta == c)
@@ -139,11 +160,29 @@ async def extrato_unificado(
         6: "Financeiro"
     }
 
+    # Dados serializados para o modal de lançamento agrupado
+    agrupado_ui = {
+        "contas": [
+            {"id": c.conta_id, "nome": c.nome_conta, "tipo": c.tipo_conta or 0}
+            for c in contas_todas
+        ],
+        "categorias": [
+            {"id": cat.categorias_id, "nome": cat.categorias_nome}
+            for cat in categorias
+        ],
+        "tipos_conta": mapa_tipo_conta,
+        "filhos_permitidos": {
+            str(t): tipos_filho_permitidos(t) for t in (0, 1, 3, 4)
+        },
+    }
+
     return templates.TemplateResponse("extrato.html", {
         "request": request,
         "sessao": sessao,
         "conta_id": c_id,
         "operacoes": operacoes,
+        "detalhes_map": _detalhes_agrupados(db, operacoes),
+        "agrupado_ui": agrupado_ui,
         "saldo_anterior": saldo_anterior,
         "categorias": categorias,
         "contas_todas": contas_todas,
@@ -211,6 +250,9 @@ async def extrato_por_conta(
     if tipo_lancamento_id is not None:
         query = query.filter(Operacao.operacoes_tipo == tipo_lancamento_id)
 
+    # Lançamento agrupado: perna coberta pela conta do pai não aparece
+    query = query.filter(com_saldo(Operacao.operacoes_sem_saldo))
+
     is_atrasado = case(
         (and_(
             func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
@@ -226,6 +268,7 @@ async def extrato_por_conta(
         Operacao.operacoes_efetivado == 1,
         Operacao.operacoes_validacao == 1,
         Operacao.operacoes_data_lancamento < date(y, m, 1),
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or 0
 
     categorias = db.query(Categoria).order_by(
@@ -241,6 +284,7 @@ async def extrato_por_conta(
         "sessao": sessao,
         "conta": conta,
         "operacoes": operacoes,
+        "detalhes_map": _detalhes_agrupados(db, operacoes),
         "saldo_anterior": saldo_anterior,
         "categorias": categorias,
         "contas_todas": contas_todas,

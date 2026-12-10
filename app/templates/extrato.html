@@ -145,6 +145,95 @@
     font-weight: 700;
   }
   
+  /* ── Lançamento agrupado ─────────────────────────── */
+  .ag-chevron {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    width: 18px;
+    height: 18px;
+    line-height: 1;
+    padding: 0;
+    cursor: pointer;
+    font-size: 12px;
+    transition: transform 0.15s ease;
+    flex: 0 0 auto;
+  }
+  .ag-chevron:hover {
+    color: var(--text);
+    border-color: var(--primary);
+  }
+  .ag-chevron[aria-expanded="true"] {
+    transform: rotate(90deg);
+    color: var(--primary);
+  }
+  .ag-detalhes-row > td {
+    border-top: none !important;
+  }
+  .ag-detalhes-box {
+    border-left: 2px solid var(--primary);
+    padding-left: 12px;
+  }
+  .ag-barra {
+    height: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .ag-barra-fill {
+    height: 100%;
+    background: #60a5fa; /* completo */
+    border-radius: 999px;
+    transition: width 0.2s ease, background 0.2s ease;
+  }
+  .ag-barra-fill.ag-incompleta {
+    background: #9ca3af; /* faltando - neutro */
+  }
+  .ag-barra-fill.ag-parcial {
+    background: #f59e0b; /* excedeu - atenção */
+  }
+  .ag-tabela-detalhes {
+    width: 100%;
+    margin-top: 8px;
+    font-size: 12px;
+    border-collapse: collapse;
+  }
+  .ag-tabela-detalhes th {
+    text-align: left;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    padding: 4px 8px 4px 0;
+  }
+  .ag-tabela-detalhes td {
+    padding: 5px 8px 5px 0;
+    border-top: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .ag-filho {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    margin-bottom: 8px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .ag-filho-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .ag-total {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    margin-top: 6px;
+  }
+
   @media (max-width: 768px) {
     .filter-row {
       flex-direction: column;
@@ -169,6 +258,7 @@
   <div class="flex gap-2" style="flex-wrap:wrap;">
     <button class="btn btn-md btn-primary" onclick="openModal('modalNovoLancamento')">+ Receita / Despesa</button>
     <button class="btn btn-md btn-primary" onclick="openModal('modalNovaTransferencia')">+ Transferência</button>
+    <button class="btn btn-md btn-secondary" onclick="abrirAgrupado('novo')" title="Um movimento real detalhado por vários lançamentos">+ Agrupado</button>
     <a class="btn btn-md btn-secondary" href="/lancamentos/investir">Investir</a>
   </div>
 </div>
@@ -400,7 +490,16 @@
           {% endif %}
           <td>
             <div class="flex flex-col">
-              <span class="font-bold">{{ op.operacoes_descricao }}</span>
+              <div class="flex items-center gap-2">
+                {% if op.operacoes_agrupado %}
+                <button type="button" class="ag-chevron" id="agchev-{{ op.operacoes_id }}"
+                        onclick="toggleDetalhesLinha({{ op.operacoes_id }})"
+                        aria-expanded="false" aria-label="Ver transações do lançamento">▸</button>
+                {% set _nfilhos = detalhes_map.get(op.operacoes_id, [])|length %}
+                <span class="badge badge-accent" style="font-size:10px;">{{ _nfilhos }} {{ 'transação' if _nfilhos == 1 else 'transações' }}</span>
+                {% endif %}
+                <span class="font-bold">{{ op.operacoes_descricao }}</span>
+              </div>
               {% set is_pag_fatura = (op.operacoes_tipo == 0) or (op.transf_rel_obj and op.transf_rel_obj.operacoes_tipo == 0) %}
               {% set fatura_ref = op.fatura or (op.transf_rel_obj.fatura if op.transf_rel_obj else none) %}
               {% if is_pag_fatura %}
@@ -452,15 +551,8 @@
                   </button>
                 </form>
                 {% endif %}
-                {% if op.operacoes_tipo != 0 %}
-                  <button type="button"
-                    data-id="{{ op.operacoes_id }}"
-                    data-tipo="{{ op.operacoes_tipo }}"
-                    data-transf-rel="{{ 'true' if op.operacoes_transf_rel else 'false' }}"
-                    data-parcela="{{ op.operacoes_parcela or '' }}"
-                    data-recorrencia="{{ op.operacoes_recorrencia or '' }}"
-                    onclick="openEditOpModal(this)">Editar</button>
-                
+                {% if op.operacoes_agrupado %}
+                <button type="button" onclick="abrirAgrupado('editar', {{ op.operacoes_id }})">Detalhar / editar transações</button>
                 {% else %}
                   <button type="button"
                     data-id="{{ op.operacoes_id }}"
@@ -469,8 +561,11 @@
                     data-parcela="{{ op.operacoes_parcela or '' }}"
                     data-recorrencia="{{ op.operacoes_recorrencia or '' }}"
                     onclick="openEditOpModal(this)">Editar</button>
+                  {% if not op.operacoes_agrupado and not op.operacoes_pai_id and op.operacoes_tipo in [0,1,3,4] and (not op.operacoes_transf_rel or op.operacoes_tipo == 4) %}
+                  <button type="button" onclick="abrirAgrupado('converter', {{ op.operacoes_id }})">Detalhar este lançamento</button>
+                  {% endif %}
                 {% endif %}
-                {% if not op.operacoes_transf_rel and op.operacoes_tipo in [1,2,3] %}
+                {% if not op.operacoes_agrupado and not op.operacoes_transf_rel and op.operacoes_tipo in [1,2,3] %}
                 <button type="button" onclick="openConverterModal('{{ op.operacoes_id }}', '{{ op.operacoes_tipo }}')">Converter p/ transferência</button>
                 {% endif %}
                 {% if op.operacoes_transf_rel and op.operacoes_tipo == 4 %}
@@ -486,9 +581,11 @@
                   data-cat="{{ op.operacoes_categoria or '' }}"
                   data-conta="{{ op.operacoes_conta }}"
                   onclick="openDuplicateModal(this)">Duplicar</button>
-                <form action="/lancamentos/deletar/{{ op.operacoes_id }}" method="post" onsubmit="return confirm('Tem certeza?')" style="margin:0;">
+                <form action="/lancamentos/deletar/{{ op.operacoes_id }}" method="post" style="margin:0;">
   <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
-                  <button type="submit" class="text-danger" style="text-align: left;">Excluir</button>
+                  <button type="button" class="text-danger" style="text-align: left;"
+                          data-desc="{{ op.operacoes_descricao }}"
+                          onclick="confirmarExclusao(this, this.dataset.desc)">Excluir</button>
                 </form>
               </div>
             </div>
@@ -509,6 +606,61 @@
             {% endif %}
           </td>
         </tr>
+        {% if op.operacoes_agrupado %}
+        <tr id="det-{{ op.operacoes_id }}" class="ag-detalhes-row" style="display:none;">
+          <td colspan="{{ 9 if not conta_id else 8 }}" style="background: rgba(255,255,255,0.03); border-top: none; padding: 10px 16px;">
+            <div class="ag-detalhes-box">
+              <div class="flex justify-between items-center gap-2" style="flex-wrap:wrap; margin-bottom:8px;">
+                <span class="text-muted" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px;">
+                  Transações de “{{ op.operacoes_descricao }}”
+                </span>
+                <button type="button" class="btn btn-sm btn-ghost" onclick="abrirAgrupado('editar', {{ op.operacoes_id }})">Editar transações</button>
+              </div>
+              {% set filhos_linha = detalhes_map.get(op.operacoes_id, []) %}
+              {% set soma_detalhes = filhos_linha | map(attribute='operacoes_valor') | map('abs') | sum %}
+              {% set _pct = (soma_detalhes / (op.operacoes_valor|abs) * 100) if (op.operacoes_valor|abs) > 0 else 0 %}
+              {% set _ok = ((soma_detalhes - ((op.operacoes_valor or 0)|abs))|abs) <= 0.01 %}
+              <div class="ag-barra" title="Soma das transações vs. valor do lançamento principal">
+                <div class="ag-barra-fill {{ '' if _ok else ('ag-incompleta' if soma_detalhes < ((op.operacoes_valor or 0)|abs) else 'ag-parcial') }}" style="width: {{ [_pct, 100] | min }}%;"></div>
+              </div>
+              <div class="ag-barra-legenda text-muted" style="font-size:11px;">
+                Soma das transações: <b>{{ formata_moeda(soma_detalhes) }}</b>
+                de <b>{{ formata_moeda((op.operacoes_valor or 0)|abs) }}</b>
+              </div>
+              <table class="ag-tabela-detalhes">
+                <thead>
+                  <tr>
+                    <th>Tipo</th>
+                    <th>Conta</th>
+                    <th>Descrição</th>
+                    <th class="text-right">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for f in filhos_linha %}
+                  <tr>
+                    <td class="nowrap"><span class="badge badge-muted">{{ nome_tipo_lancamento(f.operacoes_tipo) | capitalize }}</span></td>
+                    <td class="nowrap">
+                      {{ f.conta.nome_conta if f.conta else '--' }}
+                      {% if f.operacoes_tipo == 4 and f.transf_rel_obj %}
+                        → {{ f.transf_rel_obj.conta.nome_conta if f.transf_rel_obj.conta else '?' }}
+                      {% endif %}
+                    </td>
+                    <td>{{ f.operacoes_descricao }}</td>
+                    <td class="text-right nowrap">
+                      <b>{{ formata_moeda((f.operacoes_valor or 0)|abs) }}</b>
+                      {% if f.operacoes_sem_saldo %}
+                      <span class="badge badge-outline" style="font-size:9px; margin-left:6px;" title="Coberto pelo lançamento principal: não soma no saldo">não soma</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </td>
+        </tr>
+        {% endif %}
         {% endfor %}
         
         {# Resumo Diário para o último dia #}
@@ -1144,7 +1296,7 @@
 
 <!-- Modal Converter em Transferência (rápido) -->
 <!-- Modal de confirmação/aviso -->
-<div class="modal-backdrop" id="modalConfirm">
+<div class="modal-backdrop" id="modalConfirm" style="z-index: 320;">
   <div class="modal" style="max-width:420px;">
     <div class="modal-header">
       <h2 class="modal-title" id="modalConfirmTitle">Confirmar</h2>
@@ -1154,6 +1306,153 @@
     <div class="flex justify-end gap-2">
       <button type="button" class="btn btn-ghost" id="modalConfirmCancel" onclick="resolveConfirmModal(false)">Cancelar</button>
       <button type="button" class="btn btn-primary" id="modalConfirmOk" onclick="resolveConfirmModal(true)">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Dados para o modal de lançamento agrupado -->
+<script>
+  const AG_CONTAS = {{ agrupado_ui.contas | tojson }};
+  const AG_CATEGORIAS = {{ agrupado_ui.categorias | tojson }};
+  const AG_TIPOS_CONTA = {{ agrupado_ui.tipos_conta | tojson }};
+  const AG_FILHOS_PERMITIDOS = {{ agrupado_ui.filhos_permitidos | tojson }};
+</script>
+
+<!-- Modal Lançamento Agrupado (novo / detalhar / editar) -->
+<div class="modal-backdrop" id="modalAgrupado">
+  <div class="modal" style="max-width: 760px;">
+    <div class="modal-header">
+      <h2 class="modal-title" id="agTitulo">Lançamento agrupado</h2>
+      <button class="modal-close" onclick="closeModal('modalAgrupado')">&times;</button>
+    </div>
+
+    <!-- Cabeçalho fixo quando estamos detalhando um lançamento existente -->
+    <div id="agFixo" style="display:none; border:1px dashed var(--border); border-radius:8px; padding:10px 12px; margin-bottom:14px; background:rgba(255,255,255,0.02);">
+      <div class="flex justify-between gap-2" style="flex-wrap:wrap;">
+        <div>
+          <div class="text-muted" style="font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">Lançamento original</div>
+          <div class="font-bold" id="agFixoDesc">—</div>
+        </div>
+        <div class="text-right">
+          <div class="text-muted" style="font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">Valor original</div>
+          <div class="font-bold" id="agFixoValor">—</div>
+        </div>
+      </div>
+      <div class="text-muted" style="font-size:12px; margin-top:6px;" id="agFixoExtra"></div>
+    </div>
+
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label class="form-label">Conta principal</label>
+        <select id="agConta" class="form-control">
+          {% for c in contas_todas %}
+          <option value="{{ c.conta_id }}" {{ 'selected' if conta_id and (conta_id == c.conta_id or conta_id|string == c.conta_id|string) }}>{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta, '') }})</option>
+          {% endfor %}
+        </select>
+        <small class="text-muted">Conta onde o movimento real aparece.</small>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Tipo principal</label>
+        <select id="agTipo" class="form-control" onchange="agTipoPaiChange()">
+          <option value="3">Despesa</option>
+          <option value="1">Receita</option>
+          <option value="4">Transferência</option>
+          <option value="0">Pagamento de fatura</option>
+        </select>
+        <small class="text-muted" id="agTipoDica">Define quais transações são permitidas.</small>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Descrição</label>
+      <input type="text" id="agDesc" class="form-control" placeholder="Ex.: Compra do mês">
+    </div>
+
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label class="form-label">Data</label>
+        <input type="date" id="agData" class="form-control" value="{{ hoje.isoformat() }}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Status</label>
+        <label class="flex items-center gap-2 cursor-pointer" style="margin-top:6px;">
+          <input type="checkbox" id="agEfetivado">
+          <span>Já efetivado</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Categoria</label>
+      <select id="agCategoria" class="form-control"></select>
+    </div>
+
+    <div style="border-top:1px solid var(--border); margin-top:6px; padding-top:12px;">
+      <div class="flex justify-between items-center gap-2" style="flex-wrap:wrap;">
+        <span class="font-bold" style="font-size:13px;">Transações</span>
+        <span class="text-muted" style="font-size:12px;" id="agContador">0 transações</span>
+      </div>
+
+      <div class="ag-barra" style="margin-top:8px;">
+        <div class="ag-barra-fill" id="agBarraFill" style="width:0%;"></div>
+      </div>
+      <div class="ag-total">
+        <span class="text-muted">Soma das transações: <b id="agSoma">R$ 0,00</b></span>
+        <span class="text-muted" id="agAlvoWrap"></span>
+      </div>
+      <div id="agAcaoAlvo" style="display:none; margin-top:8px; padding:8px 10px; border:1px dashed var(--border); border-radius:8px; background:rgba(255,255,255,0.02);">
+        <div class="flex justify-between items-center gap-2" style="flex-wrap:wrap;">
+          <span class="text-muted" style="font-size:12px;" id="agAcaoAlvoMsg"></span>
+          <button type="button" class="btn btn-sm btn-secondary" id="agAcaoAlvoBtn" onclick="agAceitarNovoValor()">Atualizar valor do lançamento</button>
+        </div>
+      </div>
+
+      <div id="agLista" style="margin-top:10px;"></div>
+
+      <div class="ag-filho" id="agNovoFilho" style="display:none; border-style:dashed;">
+        <div class="ag-filho-head">
+          <span class="text-muted" style="font-size:12px; font-weight:700;">Nova transação</span>
+          <button type="button" class="btn btn-sm btn-ghost" onclick="fecharNovoFilho()">Cancelar</button>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group" id="nfTipoGroup" style="display:none;">
+            <label class="form-label">Tipo</label>
+            <select id="nfTipo" class="form-control" onchange="agNovoFilhoTipoChange()"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Valor</label>
+            <input type="text" id="nfValor" class="form-control" placeholder="0,00" onkeyup="formatCurrency(this)">
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group" id="nfContaGroup" style="display:none;">
+            <label class="form-label" id="nfContaLabel">Conta de origem</label>
+            <select id="nfConta" class="form-control"></select>
+          </div>
+          <div class="form-group" id="nfDestinoGroup" style="display:none;">
+            <label class="form-label">Conta destino</label>
+            <select id="nfDestino" class="form-control"></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Descrição <span class="text-muted">(opcional)</span></label>
+          <input type="text" id="nfDesc" class="form-control">
+        </div>
+        <div class="flex justify-end">
+          <button type="button" class="btn btn-sm btn-primary" id="agNovoFilhoSalvarBtn" onclick="adicionarNovoFilho()">Salvar</button>
+        </div>
+      </div>
+
+      <div class="flex justify-between gap-2 mt-3" style="flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm btn-ghost" onclick="abrirNovoFilho()">+ Adicionar transação</button>
+        <span class="text-muted" style="font-size:11px; align-self:center;">O valor do lançamento principal é a soma das transações (na conta principal).</span>
+      </div>
+    </div>
+
+    <div class="flex justify-end gap-2 mt-4" style="flex-wrap:wrap;">
+      <button type="button" class="btn btn-ghost" onclick="closeModal('modalAgrupado')">Cancelar</button>
+      <button type="button" class="btn btn-danger" id="agExcluirBtn" style="display:none;" onclick="excluirAgrupado()">Excluir</button>
+      <button type="button" class="btn btn-primary" id="agSalvarBtn" onclick="salvarAgrupado()">Salvar</button>
     </div>
   </div>
 </div>
@@ -1383,6 +1682,591 @@
     const m = document.getElementById('modalConfirm');
     if (m && e.target === m && _confirmModalResolver) resolveConfirmModal(false);
   });
+
+  /* ── Lançamento agrupado ───────────────────────────────────── */
+  const AG = { modo: null, paiId: null, alvo: null, alvoAceitoSoma: null, filhos: [] };
+  const AG_TIPOS_NOME = {0:'Pagamento de fatura', 1:'Receita', 2:'Investimento', 3:'Despesa', 4:'Transferência'};
+
+  function agEsc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+      ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function agCsrf() {
+    const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function agParse(v) {
+    if (typeof v === 'number') return v;
+    let s = String(v == null ? '' : v).trim().replace(/R\$\s?/g, '');
+    if (!s) return 0;
+    if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+    const n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+  function agFmt(n) {
+    return (n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function agDataISO(s) {
+    // "2025-11-10T00:00:00" -> "2025-11-10" (input[type=date] só aceita a data)
+    if (!s) return '';
+    return String(s).slice(0, 10);
+  }
+  function agSoma() {
+    return AG.filhos.reduce((s, f) => s + agParse(f.valor), 0);
+  }
+  async function agApi(url, method, body) {
+    method = method || 'GET';
+    try {
+      const opts = { method: method, headers: { 'x-csrftoken': agCsrf() } };
+      if (body != null) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      const r = await fetch(url, opts);
+      let data = null;
+      try { data = await r.json(); } catch (e) { data = null; }
+      if (!r.ok) {
+        const erros = (data && data.erros) || ['Não foi possível concluir a operação.'];
+        await showAlertModal(erros.join('\n'), { title: 'Atenção' });
+        return null;
+      }
+      return data;
+    } catch (e) {
+      await showAlertModal('Erro de conexão. Tente novamente.', { title: 'Erro' });
+      return null;
+    }
+  }
+  function agOpcoesContas(sel, valor, placeholder) {
+    let h = placeholder ? '<option value="">' + agEsc(placeholder) + '</option>' : '';
+    for (const c of AG_CONTAS) {
+      const nome = AG_TIPOS_CONTA[String(c.tipo)] || '';
+      h += '<option value="' + c.id + '"' + (String(c.id) === String(valor) ? ' selected' : '') + '>'
+         + agEsc(c.nome) + (nome ? ' (' + agEsc(nome) + ')' : '') + '</option>';
+    }
+    sel.innerHTML = h;
+  }
+  function agOpcoesTipos(sel, tipoPai, valor) {
+    const permitidos = AG_FILHOS_PERMITIDOS[String(tipoPai)] || [];
+    let h = '';
+    for (const t of permitidos) {
+      h += '<option value="' + t + '"' + (String(t) === String(valor) ? ' selected' : '') + '>'
+         + agEsc(AG_TIPOS_NOME[t]) + '</option>';
+    }
+    sel.innerHTML = h;
+  }
+
+  function agOpcoesCategorias(sel, valor) {
+    let h = '<option value="">Sem categoria</option>';
+    for (const c of AG_CATEGORIAS) {
+      h += '<option value="' + c.id + '"' + (String(c.id) === String(valor) ? ' selected' : '') + '>'
+         + agEsc(c.nome) + '</option>';
+    }
+    sel.innerHTML = h;
+  }
+  function agPayloadFilho(f) {
+    return {
+      tipo: parseInt(f.tipo, 10),
+      conta: parseInt(f.conta, 10),
+      valor: agParse(f.valor),
+      conta_destino: f.conta_destino ? parseInt(f.conta_destino, 10) : null,
+      descricao: f.descricao || '',
+      categoria: f.categoria != null ? f.categoria : null,
+      data: f.data || null
+    };
+  }
+
+  function agAtualizaTotal() {
+    const soma = agSoma();
+    document.getElementById('agSoma').textContent = 'R$ ' + agFmt(soma);
+    document.getElementById('agContador').textContent =
+      AG.filhos.length + (AG.filhos.length === 1 ? ' transação' : ' transações');
+    const fill = document.getElementById('agBarraFill');
+    const alvoWrap = document.getElementById('agAlvoWrap');
+    const acao = document.getElementById('agAcaoAlvo');
+    const acaoMsg = document.getElementById('agAcaoAlvoMsg');
+    const acaoBtn = document.getElementById('agAcaoAlvoBtn');
+    if (acao) acao.style.display = 'none';
+    if (AG.alvo == null) {
+      fill.style.width = '100%';
+      fill.className = 'ag-barra-fill';
+      alvoWrap.innerHTML = '';
+      return;
+    }
+    const pct = AG.alvo > 0 ? Math.min((soma / AG.alvo) * 100, 100) : 0;
+    fill.style.width = pct + '%';
+    const ok = Math.abs(soma - AG.alvo) <= 0.01;
+    if (AG.modo === 'converter') {
+      // Conversão: valor do pai só muda com ciência explícita do usuário.
+      fill.className = 'ag-barra-fill' + (ok ? '' : ' ag-parcial');
+      const aceitoEstaSoma = AG.alvoAceitoSoma != null && Math.abs(AG.alvoAceitoSoma - soma) <= 0.01;
+      if (ok) {
+        alvoWrap.innerHTML = 'Valor original: <b>R$ ' + agFmt(AG.alvo) + '</b> · <span style="color:#60a5fa">confere</span>';
+      } else {
+        alvoWrap.innerHTML = 'Valor original: <b>R$ ' + agFmt(AG.alvo) + '</b> · novo total: <b>R$ ' + agFmt(soma) + '</b>';
+        if (acao && acaoMsg && acaoBtn) {
+          acao.style.display = '';
+          if (aceitoEstaSoma) {
+            acaoMsg.innerHTML = 'Valor do lançamento será atualizado para <b>R$ ' + agFmt(soma) + '</b> ao salvar.';
+            acaoBtn.style.display = 'none';
+          } else {
+            acaoMsg.innerHTML = 'A soma difere do valor original. Confirme para atualizar o lançamento para <b>R$ ' + agFmt(soma) + '</b>.';
+            acaoBtn.style.display = '';
+            acaoBtn.textContent = 'Atualizar valor do lançamento';
+          }
+        }
+      }
+      return;
+    }
+    fill.className = 'ag-barra-fill' + (ok ? '' : (soma < AG.alvo ? ' ag-incompleta' : ' ag-parcial'));
+    let extra = '';
+    if (!ok) {
+      extra = soma < AG.alvo
+        ? ' · faltam <b>R$ ' + agFmt(AG.alvo - soma) + '</b>'
+        : ' · excede <b>R$ ' + agFmt(soma - AG.alvo) + '</b>';
+    }
+    alvoWrap.innerHTML = 'Valor principal: <b>R$ ' + agFmt(AG.alvo) + '</b>'
+      + (ok ? ' · <span style="color:#60a5fa">confere</span>' : extra);
+  }
+
+  function agRenderLista() {
+    const box = document.getElementById('agLista');
+    const tipoPai = parseInt(document.getElementById('agTipo').value, 10);
+    const contaPai = document.getElementById('agConta').value;
+    if (!AG.filhos.length) {
+      box.innerHTML = '<div class="text-muted" style="font-size:12px; padding:4px 0;">'
+        + 'Nenhuma transação adicionada ainda.</div>';
+      agAtualizaTotal();
+      return;
+    }
+    box.innerHTML = AG.filhos.map(function(f, i) {
+      const transf = String(f.tipo) === '4';
+      const temId = !!f.id;
+      // Pai receita (entrada): transferência chega -> destino fixo = pai, escolher ORIGEM.
+      // Pai saída: transferência sai -> origem fixa = pai, escolher DESTINO.
+      const mostrarOrigem = transf && tipoPai === 1;
+      const mostrarDestino = transf && tipoPai !== 1;
+      return '<div class="ag-filho">'
+        + '<div class="ag-filho-head">'
+        + '<span class="text-muted" style="font-size:11px; font-weight:700;">Transação ' + (i + 1)
+        + (temId ? '' : ' · não salvo') + '</span>'
+        + '<span class="flex gap-2">'
+        + (temId && AG.modo === 'editar'
+            ? '<button type="button" class="btn btn-sm btn-primary" onclick="salvarFilho(' + i + ')">Salvar</button>'
+            : '')
+        + (temId
+            ? '<button type="button" class="btn btn-sm btn-ghost" onclick="desvincularFilho(' + i + ')">Desvincular</button>'
+            : '')
+        + '<button type="button" class="btn btn-sm btn-ghost text-danger" onclick="removerFilho(' + i + ')">Remover</button>'
+        + '</span></div>'
+        + '<div class="form-grid-2">'
+        + '<div class="form-group"><label class="form-label">Tipo</label>'
+        + '<select class="form-control ag-s-tipo" onchange="agSetFilho(' + i + ',\'tipo\',this.value)"></select></div>'
+        + '<div class="form-group"><label class="form-label">Valor</label>'
+        + '<input type="text" class="form-control" value="' + agEsc(agFmt(agParse(f.valor))) + '" '
+        + 'oninput="agSetFilho(' + i + ',\'valor\',this.value)" onkeyup="formatCurrency(this)"></div>'
+        + '</div>'
+        + (mostrarOrigem || mostrarDestino
+            ? '<div class="form-grid-2">'
+              + (mostrarOrigem
+                  ? '<div class="form-group"><label class="form-label">Conta de origem</label>'
+                    + '<select class="form-control ag-s-conta" onchange="agSetFilho(' + i + ',\'conta\',this.value)"></select></div>'
+                  : '')
+              + (mostrarDestino
+                  ? '<div class="form-group"><label class="form-label">Conta destino</label>'
+                    + '<select class="form-control ag-s-dest" onchange="agSetFilho(' + i + ',\'conta_destino\',this.value)"></select></div>'
+                  : '')
+              + '</div>'
+            : '')
+        + '<div class="form-grid-2">'
+        + '<div class="form-group"><label class="form-label">Descrição <span class="text-muted">(opcional)</span></label>'
+        + '<input type="text" class="form-control" value="' + agEsc(f.descricao || '') + '" '
+        + 'oninput="agSetFilho(' + i + ',\'descricao\',this.value)"></div>'
+        + '<div class="form-group"><label class="form-label">Categoria</label>'
+        + '<select class="form-control ag-s-cat" onchange="agSetFilho(' + i + ',\'categoria\',this.value)"></select></div>'
+        + '</div>'
+        + (f.sem_saldo
+            ? '<div class="text-muted" style="font-size:11px;">Perna coberta pelo lançamento principal: não soma no saldo.</div>'
+            : '')
+        + '</div>';
+    }).join('');
+
+    const filhosEls = box.querySelectorAll('.ag-filho');
+    filhosEls.forEach(function(el, i) {
+      const f = AG.filhos[i];
+      // garante consistência da ponta fixa (conta do pai)
+      if (String(f.tipo) === '4') {
+        if (tipoPai === 1) f.conta_destino = parseInt(contaPai, 10);
+        else f.conta = parseInt(contaPai, 10);
+      } else {
+        f.conta = parseInt(contaPai, 10);
+        f.conta_destino = null;
+      }
+      agOpcoesTipos(el.querySelector('.ag-s-tipo'), tipoPai, f.tipo);
+      const contaSel = el.querySelector('.ag-s-conta');
+      if (contaSel) agOpcoesContas(contaSel, f.conta, (tipoPai === 1 ? 'Selecione a origem...' : null));
+      const dest = el.querySelector('.ag-s-dest');
+      if (dest) agOpcoesContas(dest, f.conta_destino, 'Selecione...');
+      const cat = el.querySelector('.ag-s-cat');
+      if (cat) agOpcoesCategorias(cat, f.categoria);
+    });
+    agAtualizaTotal();
+  }
+
+  function agSetFilho(i, chave, valor) {
+    const f = AG.filhos[i];
+    if (!f) return;
+    if (chave === 'tipo') { f.tipo = parseInt(valor, 10); agRenderLista(); return; }
+    if (chave === 'valor') { f.valor = valor; agAtualizaTotal(); return; }
+    if (chave === 'conta' || chave === 'conta_destino' || chave === 'categoria') {
+      f[chave] = valor ? parseInt(valor, 10) : null;
+      return;
+    }
+    f[chave] = valor;
+  }
+
+  async function salvarFilho(i) {
+    const f = AG.filhos[i];
+    if (!f || !f.id) return;
+    const d = await agApi('/lancamentos/agrupado/filho/' + f.id, 'POST', agPayloadFilho(f));
+    if (!d) return;
+    AG.filhos = d.filhos;
+    AG.alvo = Math.abs(d.pai.valor);
+    agRenderLista();
+  }
+
+  async function removerFilho(i) {
+    const f = AG.filhos[i];
+    if (!f) return;
+    if (f.id) {
+      const ok = await showConfirmModal('Remover esta transação do agrupamento? (o lançamento será apagado)', {
+        title: 'Remover transação', okText: 'Remover', danger: true
+      });
+      if (!ok) return;
+      const d = await agApi('/lancamentos/agrupado/filho/' + f.id + '/remover', 'POST', {});
+      if (!d) return;
+      AG.filhos = d.filhos;
+      AG.alvo = Math.abs(d.pai.valor);
+      agRenderLista();
+      return;
+    }
+    AG.filhos.splice(i, 1);
+    agRenderLista();
+  }
+
+  async function desvincularFilho(i) {
+    const f = AG.filhos[i];
+    if (!f) return;
+    if (!f.id) {
+      AG.filhos.splice(i, 1);
+      agRenderLista();
+      return;
+    }
+    const ok = await showConfirmModal(
+      'Desvincular esta transação do agrupamento? Ela voltará a ser um lançamento independente.',
+      { title: 'Desvincular transação', okText: 'Desvincular' }
+    );
+    if (!ok) return;
+    const d = await agApi('/lancamentos/agrupado/filho/' + f.id + '/desvincular', 'POST', {});
+    if (!d) return;
+    if (d.dissolvido) {
+      await showAlertModal('Agrupamento desfeito (restou apenas 1 transação). Os lançamentos voltaram a ficar independentes.', { title: 'Agrupamento desfeito' });
+      location.reload();
+      return;
+    }
+    AG.filhos = d.filhos;
+    AG.alvo = Math.abs(d.pai.valor);
+    agRenderLista();
+  }
+
+  function agCatSelecionada() {
+    const v = document.getElementById('agCategoria').value;
+    return v ? parseInt(v, 10) : null;
+  }
+
+  function agTipoPaiChange() {
+    // Re-renderiza para atualizar os tipos permitidos dos detalhes.
+    // Detalhes com tipo incompatível ficam visíveis mas o backend valida ao salvar.
+    agRenderLista();
+    const box = document.getElementById('agNovoFilho');
+    if (box.style.display !== 'none') {
+      const tipoPai = parseInt(document.getElementById('agTipo').value, 10);
+      agOpcoesTipos(document.getElementById('nfTipo'), tipoPai, null);
+      agNovoFilhoTipoChange();
+    }
+  }
+
+  function agSetOpcaoFatura(visivel) {
+    // Fase 1: pagamento de fatura só entra como tipo principal na conversão
+    const sel = document.getElementById('agTipo');
+    let opt = sel.querySelector('option[value="0"]');
+    if (visivel) {
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = '0';
+        opt.textContent = 'Pagamento de fatura';
+        sel.appendChild(opt);
+      }
+      opt.disabled = false;
+      opt.hidden = false;
+    } else if (opt) {
+      opt.remove();
+    }
+  }
+
+  function abrirNovoFilho() {
+    const box = document.getElementById('agNovoFilho');
+    box.style.display = '';
+    const tipoPai = parseInt(document.getElementById('agTipo').value, 10);
+    const permitidos = AG_FILHOS_PERMITIDOS[String(tipoPai)] || [];
+    agOpcoesTipos(document.getElementById('nfTipo'), tipoPai, null);
+    // Valor padrão: se só houver 1 tipo permitido, já fica selecionado (implícito).
+    if (permitidos.length === 1) {
+      document.getElementById('nfTipo').value = String(permitidos[0]);
+    }
+    agOpcoesContas(document.getElementById('nfConta'), document.getElementById('agConta').value);
+    agOpcoesContas(document.getElementById('nfDestino'), null, 'Selecione...');
+    document.getElementById('nfValor').value = '';
+    document.getElementById('nfDesc').value = '';
+    // Tipo: implícito quando só há 1 opção.
+    document.getElementById('nfTipoGroup').style.display = (permitidos.length > 1) ? '' : 'none';
+    agNovoFilhoTipoChange();
+    document.getElementById('nfValor').focus();
+  }
+  function fecharNovoFilho() {
+    document.getElementById('agNovoFilho').style.display = 'none';
+  }
+  function agNovoFilhoTipoChange() {
+    const t = document.getElementById('nfTipo').value;
+    const tipoPai = parseInt(document.getElementById('agTipo').value, 10);
+    const contaPai = document.getElementById('agConta').value;
+    const isTransf = (String(t) === '4');
+    const contaGroup = document.getElementById('nfContaGroup');
+    const destGroup = document.getElementById('nfDestinoGroup');
+    if (!isTransf) {
+      // Receita/Despesa: conta implícita = conta do pai.
+      contaGroup.style.display = 'none';
+      destGroup.style.display = 'none';
+      document.getElementById('nfConta').value = contaPai;
+      return;
+    }
+    // Transferência: a direção depende do pai.
+    // Pai receita (entrada): destino = conta do pai (fixo), escolher ORIGEM.
+    // Pai despesa/pag.fatura/transferência (saída): origem = conta do pai (fixo), escolher DESTINO.
+    if (tipoPai === 1) {
+      contaGroup.style.display = '';
+      destGroup.style.display = 'none';
+      document.getElementById('nfContaLabel').textContent = 'Conta de origem';
+      document.getElementById('nfDestino').value = contaPai;
+      // garante que origem não fique igual ao destino
+      if (String(document.getElementById('nfConta').value) === String(contaPai)) {
+        document.getElementById('nfConta').value = '';
+      }
+    } else {
+      contaGroup.style.display = 'none';
+      destGroup.style.display = '';
+      document.getElementById('nfConta').value = contaPai;
+      if (String(document.getElementById('nfDestino').value) === String(contaPai)) {
+        document.getElementById('nfDestino').value = '';
+      }
+    }
+  }
+
+  async function adicionarNovoFilho() {
+    const tipo = parseInt(document.getElementById('nfTipo').value, 10);
+    const tipoPai = parseInt(document.getElementById('agTipo').value, 10);
+    const contaPai = parseInt(document.getElementById('agConta').value, 10);
+    let conta = parseInt(document.getElementById('nfConta').value, 10) || contaPai;
+    const valor = agParse(document.getElementById('nfValor').value);
+    let destino = null;
+    if (tipo === 4) {
+      if (tipoPai === 1) {
+        // entrada: destino é a conta do pai, origem escolhida pelo usuário
+        destino = contaPai;
+      } else {
+        // saída: origem é a conta do pai, destino escolhido pelo usuário
+        conta = contaPai;
+        destino = parseInt(document.getElementById('nfDestino').value, 10) || null;
+      }
+    } else {
+      conta = contaPai;
+    }
+    const descricao = document.getElementById('nfDesc').value.trim();
+
+    if (!conta) return await showAlertModal('Selecione a conta da transação.', { title: 'Atenção' });
+    if (!(valor > 0)) return await showAlertModal('Informe um valor maior que zero.', { title: 'Atenção' });
+    if (tipo === 4 && (!destino || destino === conta)) {
+      const msg = (tipoPai === 1)
+        ? 'Selecione a conta de origem (diferente da conta do lançamento).'
+        : 'Selecione a conta destino (diferente da conta do lançamento).';
+      return await showAlertModal(msg, { title: 'Atenção' });
+    }
+
+    const novo = { tipo: tipo, conta: conta, valor: valor, conta_destino: destino, descricao: descricao };
+    if (AG.modo === 'editar') {
+      const d = await agApi('/lancamentos/agrupado/' + AG.paiId + '/filho', 'POST', novo);
+      if (!d) return;
+      AG.filhos = d.filhos;
+      AG.alvo = Math.abs(d.pai.valor);
+    } else {
+      AG.filhos.push(novo);
+    }
+    fecharNovoFilho();
+    agRenderLista();
+  }
+
+  function agAceitarNovoValor() {
+    AG.alvoAceitoSoma = agSoma();
+    agAtualizaTotal();
+  }
+
+  async function abrirAgrupado(modo, id) {
+    AG.modo = modo;
+    AG.paiId = null;
+    AG.alvo = null;
+    AG.alvoAceitoSoma = null;
+    AG.filhos = [];
+
+    const contaSel = document.getElementById('agConta');
+    const tipoSel = document.getElementById('agTipo');
+    contaSel.disabled = false;
+    tipoSel.disabled = false;
+    document.getElementById('agFixo').style.display = 'none';
+    document.getElementById('agExcluirBtn').style.display = 'none';
+    fecharNovoFilho();
+
+    if (modo === 'novo') {
+      agSetOpcaoFatura(false);
+      document.getElementById('agTitulo').innerText = 'Novo lançamento agrupado';
+      document.getElementById('agDesc').value = '';
+      document.getElementById('agData').value = '{{ hoje.isoformat() }}';
+      document.getElementById('agEfetivado').checked = false;
+      agOpcoesCategorias(document.getElementById('agCategoria'), null);
+      tipoSel.value = '3';
+      agRenderLista();
+      openModal('modalAgrupado');
+      return;
+    }
+
+    const op = await agApi('/lancamentos/editar/' + id);
+    if (!op) return;
+    AG.paiId = id;
+    agSetOpcaoFatura(true);
+    contaSel.value = String(op.conta);
+    tipoSel.value = String(op.tipo);
+    document.getElementById('agDesc').value = op.descricao || '';
+    document.getElementById('agData').value = agDataISO(op.data);
+
+    if (modo === 'converter') {
+      document.getElementById('agTitulo').innerText = 'Detalhar lançamento em transações';
+      document.getElementById('agFixo').style.display = '';
+      document.getElementById('agFixoDesc').innerText = op.descricao || '—';
+      document.getElementById('agFixoValor').innerText = 'R$ ' + agFmt(op.valor);
+      document.getElementById('agFixoExtra').innerText =
+        (AG_TIPOS_NOME[op.tipo] || '') + ' · ' + agDataISO(op.data);
+      contaSel.disabled = true;
+      tipoSel.disabled = true;
+      document.getElementById('agEfetivado').checked = !!op.efetivado;
+      agOpcoesCategorias(document.getElementById('agCategoria'), op.categoria);
+      AG.alvo = Math.abs(op.valor);
+      AG.filhos = [];
+      agRenderLista();
+      openModal('modalAgrupado');
+      return;
+    }
+
+    // editar agrupado existente
+    const d = await agApi('/lancamentos/agrupado/' + id);
+    if (!d) return;
+    document.getElementById('agTitulo').innerText = 'Transações do lançamento agrupado';
+    contaSel.disabled = true;
+    tipoSel.disabled = true;
+    document.getElementById('agDesc').value = d.pai.descricao || '';
+    document.getElementById('agData').value = agDataISO(d.pai.data);
+    document.getElementById('agEfetivado').checked = !!d.pai.efetivado;
+    agOpcoesCategorias(document.getElementById('agCategoria'), d.pai.categoria);
+    document.getElementById('agExcluirBtn').style.display = '';
+    AG.filhos = d.filhos;
+    AG.alvo = Math.abs(d.pai.valor);
+    agRenderLista();
+    openModal('modalAgrupado');
+  }
+
+  async function salvarAgrupado() {
+    const conta = parseInt(document.getElementById('agConta').value, 10);
+    const tipo = parseInt(document.getElementById('agTipo').value, 10);
+    const descricao = document.getElementById('agDesc').value.trim();
+    const data = document.getElementById('agData').value;
+    const efetivado = document.getElementById('agEfetivado').checked ? 1 : 0;
+
+    if (AG.modo === 'editar') {
+      const d = await agApi('/lancamentos/agrupado/' + AG.paiId + '/editar', 'POST', {
+        descricao: descricao, data: data, efetivado: efetivado,
+        categoria: agCatSelecionada()
+      });
+      if (!d) return;
+      location.reload();
+      return;
+    }
+
+    if (!descricao) return await showAlertModal('Informe a descrição.', { title: 'Atenção' });
+    if (!data) return await showAlertModal('Informe a data.', { title: 'Atenção' });
+    if (!AG.filhos.length) return await showAlertModal('Adicione ao menos uma transação.', { title: 'Atenção' });
+
+    const soma = agSoma();
+      // Conversão: só altera o valor do pai com confirmação explícita do usuário.
+    const aceitoEstaSoma = AG.alvoAceitoSoma != null && Math.abs(AG.alvoAceitoSoma - soma) <= 0.01;
+    if (AG.modo === 'converter' && Math.abs(soma - AG.alvo) > 0.01 && !aceitoEstaSoma) {
+      const acao = document.getElementById('agAcaoAlvo');
+      if (acao) acao.style.display = '';
+      agAtualizaTotal();
+      // sem popup: a confirmação é pelo botão "Atualizar valor do lançamento"
+      return;
+    }
+
+    let url, body;
+    if (AG.modo === 'converter') {
+      url = '/lancamentos/agrupado/converter/' + AG.paiId;
+      body = { filhos: AG.filhos.map(agPayloadFilho) };
+    } else {
+      url = '/lancamentos/agrupado/criar';
+      body = {
+        tipo: tipo, conta: conta, descricao: descricao, data: data,
+        valor: soma.toFixed(2), efetivado: efetivado,
+        categoria: agCatSelecionada(),
+        filhos: AG.filhos.map(agPayloadFilho)
+      };
+    }
+    const r = await agApi(url, 'POST', body);
+    if (!r) return;
+    location.reload();
+  }
+
+  async function excluirAgrupado() {
+    const ok = await showConfirmModal(
+      'Excluir o lançamento principal e todas as transações? Esta ação não pode ser desfeita.',
+      { title: 'Excluir agrupamento', okText: 'Excluir', danger: true }
+    );
+    if (!ok) return;
+    const r = await agApi('/lancamentos/agrupado/' + AG.paiId + '/excluir', 'POST', {});
+    if (!r) return;
+    location.reload();
+  }
+
+  function toggleDetalhesLinha(id) {
+    const row = document.getElementById('det-' + id);
+    const chev = document.getElementById('agchev-' + id);
+    if (!row) return;
+    const aberto = row.style.display !== 'none';
+    row.style.display = aberto ? 'none' : '';
+    if (chev) chev.setAttribute('aria-expanded', aberto ? 'false' : 'true');
+  }
+
+  async function confirmarExclusao(btn, descricao) {
+    const ok = await showConfirmModal('Excluir o lançamento "' + descricao + '"?', {
+      title: 'Excluir lançamento', okText: 'Excluir', danger: true
+    });
+    if (ok && btn && btn.form) btn.form.submit();
+  }
 
   async function inverterTransferenciaRapida(id) {
     if (!await showConfirmModal('Inverter conta de origem e destino desta transferência?', { title: 'Inverter contas', okText: 'Inverter' })) return;

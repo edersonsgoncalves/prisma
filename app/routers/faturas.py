@@ -15,6 +15,7 @@ import json
 
 from app.database import get_db
 from app.auth import require_login
+from app.saldo_helper import com_saldo
 from app.models import FaturaCartao, Operacao, ContaBancaria, Categoria, CartaoAdicional, Projeto
 from app.routers.lancamentos_utils import log_evento, recalcular_total_fatura
 from app.helpers import formata_moeda_brl, mostra_data, cor_valor, mes_por_extenso, formata_parcela
@@ -150,7 +151,11 @@ async def detalhe_fatura(
             joinedload(Operacao.transf_rel_obj).joinedload(Operacao.conta),
             joinedload(Operacao.categoria_obj),
         )
-        .filter(Operacao.operacoes_fatura == fatura_id, Operacao.operacoes_validacao == 1)
+        .filter(
+            Operacao.operacoes_fatura == fatura_id,
+            Operacao.operacoes_validacao == 1,
+            com_saldo(Operacao.operacoes_sem_saldo),
+        )
         .order_by(Operacao.operacoes_data_lancamento)
         .all()
     )
@@ -198,7 +203,8 @@ async def detalhe_fatura(
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_valor < 0,
         Operacao.operacoes_tipo !=0,
-        Operacao.operacoes_validacao == 1
+        Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
     
     # Calcula valor de créditos que possam exitir
@@ -206,7 +212,8 @@ async def detalhe_fatura(
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_valor > 0,
         Operacao.operacoes_tipo !=0,
-        Operacao.operacoes_validacao == 1
+        Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
 
     # Soma de pagamentos (Tipos 0 e 4 para manter compatibilidade)
@@ -214,27 +221,31 @@ async def detalhe_fatura(
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_valor > 0,
         Operacao.operacoes_tipo.in_([0, 4]),
-        Operacao.operacoes_validacao == 1
+        Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
 
     # Soma de despesas (valores negativos)
     stats["despesas"] = db.query(func.sum(Operacao.operacoes_valor)).filter(
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_tipo != 0,
-        Operacao.operacoes_validacao == 1
+        Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
 
     # Estatísticas de Conciliação
     stats["total_conciliado"] = db.query(func.sum(Operacao.operacoes_valor)).filter(
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_efetivado == 1,
-        Operacao.operacoes_tipo != 0
+        Operacao.operacoes_tipo != 0,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
 
     stats["total_nao_conciliado"] = db.query(func.sum(Operacao.operacoes_valor)).filter(
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_efetivado == 0,
-        Operacao.operacoes_tipo != 0
+        Operacao.operacoes_tipo != 0,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
 
     # Informações de Limite
@@ -242,7 +253,8 @@ async def detalhe_fatura(
     # Utilizado: saldo atual do cartão (soma de todas as operações válidas na conta do cartão)
     utilizado = db.query(func.sum(Operacao.operacoes_valor)).filter(
         Operacao.operacoes_conta == id_do_cartao,
-        Operacao.operacoes_validacao == 1
+        Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
     
     utilizado_abs = abs(utilizado)
@@ -328,7 +340,8 @@ async def fechar_fatura(
     valor_total = db.query(func.sum(Operacao.operacoes_valor)).filter(
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_efetivado == 1,
-        Operacao.operacoes_tipo != 0
+        Operacao.operacoes_tipo != 0,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
 
     fatura.valor_total = valor_total
@@ -409,6 +422,9 @@ async def fechar_fatura(
                sessao.get("id"))
     
     db.commit()
+    # Garante total atualizado também no ciclo seguinte (caso já existisse)
+    if fatura_id_final != fatura_id:
+        recalcular_total_fatura(db, fatura_id_final)
 
     return RedirectResponse(url=f"/faturas/{fatura_id_final}", status_code=303)
 
@@ -536,6 +552,7 @@ async def pagar_fatura(
 
     log_evento(db, "INSERT", "PAGAMENTO_FATURA", op_saida.operacoes_id, f"Pagamento de {formata_moeda_brl(valor_float)} para fatura {fatura.fatura_id}", sessao.get("id"))
     db.commit()
+    recalcular_total_fatura(db, fatura.fatura_id)
 
     return RedirectResponse(url=f"/faturas/{fatura.fatura_id}", status_code=303)
 

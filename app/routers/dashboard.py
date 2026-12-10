@@ -9,6 +9,7 @@ from sqlalchemy import func, and_, or_, extract, case, text
 
 from app.database import get_db
 from app.auth import require_login
+from app.saldo_helper import com_saldo
 from app.models import Operacao, ContaBancaria, FaturaCartao, Categoria
 
 router = APIRouter(tags=["dashboard"])
@@ -42,7 +43,8 @@ async def dashboard(
     ).filter(
         Operacao.operacoes_conta.in_(ids_contas_validas),
         Operacao.operacoes_efetivado == 1,
-        Operacao.operacoes_validacao == 1
+        Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).group_by(Operacao.operacoes_conta).all()
 
     # Transforma o resultado em um dicionário {id_conta: valor}
@@ -62,6 +64,7 @@ async def dashboard(
         Operacao.operacoes_tipo == 1,
         Operacao.operacoes_efetivado == 1,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or 0
 
     despesas_totais = db.query(func.sum(Operacao.operacoes_valor)).filter(
@@ -69,6 +72,7 @@ async def dashboard(
         extract('year', Operacao.operacoes_data_lancamento) == ano,
         Operacao.operacoes_tipo == 3,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or 0
 
     despesas_efetivadas = db.query(func.sum(Operacao.operacoes_valor)).filter(
@@ -77,6 +81,7 @@ async def dashboard(
         Operacao.operacoes_tipo == 3,
         Operacao.operacoes_efetivado == 1,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or 0
 
     # Lançamentos pendentes do mês atual para o card (em valor)
@@ -86,6 +91,7 @@ async def dashboard(
         Operacao.operacoes_tipo == 3,
         Operacao.operacoes_efetivado == 0,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or 0
 
     # Gastos por Categoria (Barras Empilhadas: Planejado vs Efetivado)
@@ -106,6 +112,7 @@ async def dashboard(
         extract('year', Operacao.operacoes_data_lancamento) == ano,
         Operacao.operacoes_tipo == 3,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).group_by(text("nome_completo")).all()
 
     gastos_por_categoria = [
@@ -159,6 +166,7 @@ async def get_chart_data(
         extract('year', Operacao.operacoes_data_lancamento) == y,
         Operacao.operacoes_tipo == 3,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).group_by(text("nome_completo")).all()
 
     gastos_por_categoria = [

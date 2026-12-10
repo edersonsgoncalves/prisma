@@ -42,6 +42,7 @@ from app.routers import (
     relatorios,
     notificacoes,
     lancamentos,
+    lancamentos_agrupados,
     lancamentos_faturas,
     lancamentos_transfers,
 )
@@ -92,6 +93,7 @@ app.include_router(faturas.router)
 app.include_router(lancamentos.router)
 app.include_router(lancamentos_faturas.router)
 app.include_router(lancamentos_transfers.router)
+app.include_router(lancamentos_agrupados.router)
 app.include_router(categorias.router)
 app.include_router(projetos.router)
 app.include_router(recorrencias.router)

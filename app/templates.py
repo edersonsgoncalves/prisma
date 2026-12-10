@@ -9,6 +9,7 @@ from app.helpers import (
     mes_por_extenso, formata_parcela, date_today, NOMES_MESES,
     bandeira_emoji
 )
+from app.agrupamento_rules import nome_tipo as nome_tipo_lancamento
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -26,4 +27,5 @@ templates.env.globals.update(
     NOMES_MESES=NOMES_MESES,
     bandeira_emoji=bandeira_emoji,
     csrf_token=get_csrf_token,
+    nome_tipo_lancamento=nome_tipo_lancamento,
 )

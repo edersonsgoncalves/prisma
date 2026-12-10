@@ -276,7 +276,7 @@
   // CSRF helper: include token on same-origin unsafe requests
   (function(){
     function getCookie(name){
-      const m = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.0*|{}()\[\]\\/\+^])/g,'\') + '=([^;]*)'));
+      const m = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.0*|{}()\[\]\\/\+^])/g,'\\') + '=([^;]*)'));
       return m ? decodeURIComponent(m[1]) : '';
     }
     const _fetch = window.fetch;
