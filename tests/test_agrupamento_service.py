@@ -2,6 +2,8 @@
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import func
+
 import pytest
 
 from app import agrupamento_service as service
@@ -222,6 +224,123 @@ def test_excluir_com_agrupamento_no_pai_e_no_filho(db_session, contas):
     assert db_session.query(Operacao).count() == 0
 
 
+def test_converter_lancamento_existente_em_agrupado(db_session, contas):
+    op = Operacao(
+        operacoes_data_lancamento=DATA,
+        operacoes_descricao="Compra mercado",
+        operacoes_conta=contas["A"],
+        operacoes_valor=Decimal("-1000.00"),
+        operacoes_tipo=TIPO_DESPESA,
+        operacoes_validacao=1,
+    )
+    db_session.add(op)
+    db_session.commit()
+
+    service.converter_em_agrupado(
+        db_session, op,
+        filhos=[
+            {"tipo": TIPO_DESPESA, "conta": contas["A"], "valor": "600.00"},
+            {"tipo": TIPO_TRANSFERENCIA, "conta": contas["A"], "valor": "400.00",
+             "conta_destino": contas["B"]},
+        ],
+    )
+    db_session.refresh(op)
+
+    assert op.operacoes_agrupado == 1
+    assert op.operacoes_valor == Decimal("-1000.00")  # valor original preservado
+    assert len(op.filhos) == 2
+
+
+def test_converter_atualiza_valor_pai_pela_soma_dos_filhos(db_session, contas):
+    op = Operacao(
+        operacoes_data_lancamento=DATA,
+        operacoes_descricao="Compra",
+        operacoes_conta=contas["A"],
+        operacoes_valor=Decimal("-1000.00"),
+        operacoes_tipo=TIPO_DESPESA,
+        operacoes_validacao=1,
+    )
+    db_session.add(op)
+    db_session.commit()
+
+    service.converter_em_agrupado(
+        db_session, op,
+        filhos=[{"tipo": TIPO_DESPESA, "conta": contas["A"], "valor": "500.00"}],
+    )
+    db_session.refresh(op)
+    assert op.operacoes_agrupado == 1
+    assert op.operacoes_valor == Decimal("-500.00")  # pai atualizado pela soma
+
+
+def test_converter_transferencia_com_par_remove_destino(db_session, contas):
+    """Perna de destino some: os detalhes passam a definir os destinos."""
+    saida = Operacao(
+        operacoes_data_lancamento=DATA,
+        operacoes_descricao="Transferi",
+        operacoes_conta=contas["A"],
+        operacoes_valor=Decimal("-500.00"),
+        operacoes_tipo=TIPO_TRANSFERENCIA,
+        operacoes_validacao=1,
+    )
+    entrada = Operacao(
+        operacoes_data_lancamento=DATA,
+        operacoes_descricao="Transferi",
+        operacoes_conta=contas["B"],
+        operacoes_valor=Decimal("500.00"),
+        operacoes_tipo=TIPO_TRANSFERENCIA,
+        operacoes_validacao=1,
+    )
+    db_session.add_all([saida, entrada])
+    db_session.flush()
+    saida.operacoes_transf_rel = entrada.operacoes_id
+    entrada.operacoes_transf_rel = saida.operacoes_id
+    db_session.commit()
+
+    service.converter_em_agrupado(
+        db_session, saida,
+        filhos=[
+            {"tipo": TIPO_TRANSFERENCIA, "conta": contas["A"], "valor": "300.00",
+             "conta_destino": contas["B"]},
+            {"tipo": TIPO_TRANSFERENCIA, "conta": contas["A"], "valor": "200.00",
+             "conta_destino": contas["C"]},
+        ],
+    )
+    db_session.refresh(saida)
+
+    assert saida.operacoes_transf_rel is None
+    assert saida.operacoes_valor == Decimal("-500.00")
+    # perna antiga de destino (+500 em B) removida
+    assert (
+        db_session.query(Operacao)
+        .filter(
+            Operacao.operacoes_conta == contas["B"],
+            Operacao.operacoes_valor == Decimal("500.00"),
+        )
+        .count()
+        == 0
+    )
+    # ...e substituída pelas pernas criadas pelos detalhes (+300 em B, +200 em C)
+    assert db_session.query(Operacao).filter(
+        Operacao.operacoes_conta == contas["B"],
+        Operacao.operacoes_valor == Decimal("300.00"),
+    ).count() == 1
+    assert db_session.query(Operacao).filter(
+        Operacao.operacoes_conta == contas["C"],
+        Operacao.operacoes_valor == Decimal("200.00"),
+    ).count() == 1
+    # conservação: somando só as linhas que contam em saldo, o total é 0
+    linhas = db_session.query(Operacao).filter(
+        func.coalesce(Operacao.operacoes_sem_saldo, 0) == 0
+    ).all()
+    assert sum((o.operacoes_valor for o in linhas), Decimal("0")) == Decimal("0")
+
+
+def test_converter_ja_agrupado_erro(db_session, contas):
+    pai = _criar(db_session, contas)
+    with pytest.raises(AgrupamentoError):
+        service.converter_em_agrupado(db_session, pai, filhos=[])
+
+
 def test_excluir_com_agrupamento_fora_de_agrupamento(db_session, contas):
     op = Operacao(
         operacoes_data_lancamento=DATA,
@@ -236,3 +355,63 @@ def test_excluir_com_agrupamento_fora_de_agrupamento(db_session, contas):
 
     assert service.excluir_com_agrupamento(db_session, op) is False
     assert db_session.query(Operacao).count() == 1
+
+
+def test_desvincular_filho_mantem_agrupamento_quando_restam_2_ou_mais(db_session, contas):
+    pai = service.criar_agrupado(
+        db_session,
+        tipo=TIPO_DESPESA,
+        conta=contas["A"],
+        descricao="Compra",
+        data=DATA,
+        valor="1000.00",
+        filhos=[
+            {"tipo": TIPO_DESPESA, "conta": contas["A"], "valor": "400.00"},
+            {"tipo": TIPO_DESPESA, "conta": contas["A"], "valor": "300.00"},
+            {"tipo": TIPO_DESPESA, "conta": contas["A"], "valor": "300.00"},
+        ],
+    )
+    filhos = list(pai.filhos)
+    alvo = filhos[0]
+    res = service.desvincular_filho(db_session, alvo)
+
+    assert res["dissolvido"] is False
+    db_session.refresh(pai)
+    assert pai.operacoes_agrupado == 1
+    assert len(pai.filhos) == 2
+    # pai recalculado
+    assert abs(Decimal(str(pai.operacoes_valor))) == Decimal("600.00")
+    # filho desvinculado virou lançamento normal
+    db_session.refresh(alvo)
+    assert alvo.operacoes_pai_id is None
+    assert alvo.operacoes_sem_saldo == 0
+
+
+def test_desvincular_filho_dissolve_quando_resta_1(db_session, contas):
+    pai = service.criar_agrupado(
+        db_session,
+        tipo=TIPO_DESPESA,
+        conta=contas["A"],
+        descricao="Compra",
+        data=DATA,
+        valor="1000.00",
+        filhos=[
+            {"tipo": TIPO_DESPESA, "conta": contas["A"], "valor": "600.00"},
+            {"tipo": TIPO_DESPESA, "conta": contas["A"], "valor": "400.00"},
+        ],
+    )
+    filhos = list(pai.filhos)
+    alvo = filhos[0]
+    restante = filhos[1]
+    res = service.desvincular_filho(db_session, alvo)
+
+    assert res["dissolvido"] is True
+    # pai removido
+    assert db_session.get(Operacao, pai.operacoes_id) is None
+    # ambos viraram lançamentos normais
+    db_session.refresh(alvo)
+    db_session.refresh(restante)
+    assert alvo.operacoes_pai_id is None
+    assert restante.operacoes_pai_id is None
+    assert alvo.operacoes_sem_saldo == 0
+    assert restante.operacoes_sem_saldo == 0

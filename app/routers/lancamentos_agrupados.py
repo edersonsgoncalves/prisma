@@ -19,6 +19,10 @@ from app.models import Operacao
 router = APIRouter(prefix="/lancamentos", tags=["lancamentos"])
 
 
+class ConverterIn(BaseModel):
+    filhos: List[dict] = []
+
+
 class CriarIn(BaseModel):
     tipo: int
     conta: int
@@ -98,6 +102,25 @@ async def criar_agrupado(
     return {"sucesso": True, "id": int(pai.operacoes_id)}
 
 
+@router.post("/agrupado/converter/{op_id}")
+async def converter_em_agrupado(
+    op_id: int,
+    payload: ConverterIn,
+    db: Session = Depends(get_db),
+    sessao: dict = Depends(require_login),
+):
+    op = db.get(Operacao, op_id)
+    if op is None:
+        return _erro(["Lançamento não encontrado."], status=404)
+    try:
+        service.converter_em_agrupado(
+            db, op, filhos=payload.filhos, usuario_id=sessao.get("id")
+        )
+    except AgrupamentoError as e:
+        return _erro(e.erros)
+    return {"sucesso": True, "id": int(op.operacoes_id)}
+
+
 @router.get("/agrupado/{pai_id}")
 async def detalhar_agrupado(
     pai_id: int,
@@ -166,6 +189,25 @@ async def remover_filho(
     return {"sucesso": True, **service.detalhar_agrupado(db, pai)}
 
 
+@router.post("/agrupado/filho/{filho_id}/desvincular")
+async def desvincular_filho(
+    filho_id: int,
+    db: Session = Depends(get_db),
+    sessao: dict = Depends(require_login),
+):
+    filho = _filho(db, filho_id)
+    if filho is None:
+        return _erro(["Lançamento detalhado não encontrado."], status=404)
+    try:
+        res = service.desvincular_filho(db, filho, usuario_id=sessao.get("id"))
+    except AgrupamentoError as e:
+        return _erro(e.erros)
+    if res.get("dissolvido"):
+        return {"sucesso": True, "dissolvido": True, "pai_id": res["pai_id"]}
+    pai = db.get(Operacao, res["pai_id"])
+    return {"sucesso": True, "dissolvido": False, **service.detalhar_agrupado(db, pai)}
+
+
 @router.post("/agrupado/{pai_id}/editar")
 async def editar_pai(
     pai_id: int,
@@ -188,6 +230,35 @@ async def editar_pai(
         usuario_id=sessao.get("id"),
     )
     return {"sucesso": True, **service.detalhar_agrupado(db, pai)}
+
+
+class AgruparExistentesIn(BaseModel):
+    pai_id: int
+    filho_ids: List[int] = []
+
+
+@router.post("/agrupado/agrupar-existentes")
+async def agrupar_existentes(
+    payload: AgruparExistentesIn,
+    db: Session = Depends(get_db),
+    sessao: dict = Depends(require_login),
+):
+    pai = db.get(Operacao, payload.pai_id)
+    if pai is None:
+        return _erro(["Lançamento de destino não encontrado."], status=404)
+    filhos = []
+    for fid in payload.filho_ids:
+        op = db.get(Operacao, int(fid))
+        if op is None:
+            return _erro([f"Lançamento #{fid} não encontrado."], status=404)
+        filhos.append(op)
+    try:
+        service.agrupar_lancamentos_existentes(
+            db, pai, filhos, usuario_id=sessao.get("id")
+        )
+    except AgrupamentoError as e:
+        return _erro(e.erros)
+    return {"sucesso": True, "id": int(pai.operacoes_id)}
 
 
 @router.post("/agrupado/{pai_id}/excluir")

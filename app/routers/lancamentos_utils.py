@@ -3,6 +3,7 @@ from calendar import monthrange
 from decimal import Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.saldo_helper import com_saldo
 from app.models import Operacao, ContaBancaria, FaturaCartao, LogOperacao
 
 def log_evento(db: Session, acao: str, entidade: str, entidade_id: int, detalhes: str, usuario_id: int = None):
@@ -110,6 +111,7 @@ def recalcular_total_fatura(db: Session, fatura_id: int, commit: bool = True):
         Operacao.operacoes_fatura == fatura_id,
         Operacao.operacoes_tipo != 0,
         Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or Decimal("0.00")
 
     fatura.valor_total = total

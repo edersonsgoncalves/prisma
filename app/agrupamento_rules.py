@@ -21,17 +21,16 @@ TIPO_TRANSFERENCIA = 4
 TOLERANCIA = Decimal("0.01")
 
 # Filhos permitidos por tipo de pai:
-# - Débito (3) / Pagamento de fatura (0): despesas (em qualquer conta) e
-#   transferências saindo da conta do pai.
-# - Crédito (1): receitas (em qualquer conta) e transferências chegando
-#   na conta do pai.
-# - Transferência (4): somente transferências saindo da conta do pai
-#   (destinos podem variar: A->B, A->C...).
+# - Saída (Despesa=3, Pagamento de fatura=0, Transferência saída=4):
+#   despesas (em qualquer conta) e transferências saindo da conta do pai.
+# - Entrada (Receita=1): receitas (em qualquer conta) e transferências
+#   chegando na conta do pai.
+# (uma transferência de entrada agrupada é representada como pai Receita).
 _FILHOS_PERMITIDOS: Dict[int, set] = {
     TIPO_PAGAMENTO_FATURA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},
     TIPO_DESPESA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},
     TIPO_RECEITA: {TIPO_RECEITA, TIPO_TRANSFERENCIA},
-    TIPO_TRANSFERENCIA: {TIPO_TRANSFERENCIA},
+    TIPO_TRANSFERENCIA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},
 }
 
 _NOMES_TIPO = {
@@ -41,6 +40,14 @@ _NOMES_TIPO = {
     TIPO_DESPESA: "despesa",
     TIPO_TRANSFERENCIA: "transferência",
 }
+
+
+def nome_tipo(tipo) -> str:
+    """Nome amigável do tipo de lançamento (ex.: 3 -> 'despesa')."""
+    try:
+        return _NOMES_TIPO.get(int(tipo), f"tipo {tipo}")
+    except (TypeError, ValueError):
+        return "tipo desconhecido"
 
 
 @dataclass

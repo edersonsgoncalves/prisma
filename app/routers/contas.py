@@ -10,6 +10,7 @@ from sqlalchemy import func
 
 from app.database import get_db
 from app.auth import require_login
+from app.saldo_helper import com_saldo
 from app.models import ContaBancaria, Operacao, ContasMoeda, TipoConta
 
 router = APIRouter(prefix="/contas", tags=["contas"])
@@ -28,7 +29,11 @@ async def listar_contas(
     # Saldo atual de cada conta (1 query GROUP BY)
     saldos = dict(
         db.query(Operacao.operacoes_conta, func.sum(Operacao.operacoes_valor))
-        .filter(Operacao.operacoes_efetivado == 1, Operacao.operacoes_validacao == 1)
+        .filter(
+            Operacao.operacoes_efetivado == 1,
+            Operacao.operacoes_validacao == 1,
+            com_saldo(Operacao.operacoes_sem_saldo),
+        )
         .group_by(Operacao.operacoes_conta)
         .all()
     )

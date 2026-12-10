@@ -9,6 +9,7 @@ from sqlalchemy import func, extract, case, text
 
 from app.database import get_db
 from app.auth import require_login
+from app.saldo_helper import com_saldo
 from app.models import Operacao, Categoria
 
 router = APIRouter(prefix="/relatorios", tags=["relatorios"])
@@ -42,6 +43,7 @@ async def totais_categoria(
             extract('month', Operacao.operacoes_data_lancamento) == m,
             extract('year', Operacao.operacoes_data_lancamento) == y,
             Operacao.operacoes_validacao == 1,
+            com_saldo(Operacao.operacoes_sem_saldo),
         )
         .group_by(text("nome_completo"))
         .order_by(func.sum(Operacao.operacoes_valor))

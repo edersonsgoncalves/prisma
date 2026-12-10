@@ -62,11 +62,18 @@ def test_pai_debito_nao_aceita_receita():
     assert any("não é permitido" in e for e in erros)
 
 
-def test_pai_transferencia_somente_transferencias():
+def test_pai_transferencia_saida_aceita_despesa_e_transferencia():
+    # Pai transferência (saída) pode agrupar despesas e transferências saindo.
     filhos = [
         filho(TIPO_TRANSFERENCIA, CONTA_A, "600.00", destino=CONTA_B),
         filho(TIPO_DESPESA, CONTA_A, "400.00"),
     ]
+    erros = validar_composicao(TIPO_TRANSFERENCIA, CONTA_A, filhos, valor_pai="1000.00")
+    assert erros == []
+
+
+def test_pai_transferencia_saida_rejeita_receita():
+    filhos = [filho(TIPO_RECEITA, CONTA_A, "1000.00")]
     erros = validar_composicao(TIPO_TRANSFERENCIA, CONTA_A, filhos, valor_pai="1000.00")
     assert any("não é permitido" in e for e in erros)
 
@@ -93,7 +100,9 @@ def test_pai_pagamento_fatura_aceita_despesa_e_transferencia():
 
 def test_tipos_filho_permitidos():
     assert tipos_filho_permitidos(TIPO_RECEITA) == [TIPO_RECEITA, TIPO_TRANSFERENCIA]
-    assert tipos_filho_permitidos(TIPO_TRANSFERENCIA) == [TIPO_TRANSFERENCIA]
+    # Transferência (saída) também aceita despesa como filho
+    assert tipos_filho_permitidos(TIPO_TRANSFERENCIA) == [TIPO_DESPESA, TIPO_TRANSFERENCIA]
+    assert tipos_filho_permitidos(TIPO_DESPESA) == [TIPO_DESPESA, TIPO_TRANSFERENCIA]
     assert suporta_agrupamento(TIPO_DESPESA) is True
     assert suporta_agrupamento(99) is False
     assert suporta_agrupamento(None) is False

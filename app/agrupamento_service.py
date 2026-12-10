@@ -284,10 +284,17 @@ def criar_agrupado(
         operacoes_projeto=int(projeto) if projeto else None,
         operacoes_adicional_id=int(adicional_id) if adicional_id else None,
     )
+    # Conta cartão: o pai precisa estar vinculado à fatura, senão as pernas
+    # cobertas (sem_saldo=1) ficariam fora das somas e a fatura perderia valor.
+    faturas: Set[int] = set()
+    fatura_pai = _fatura_da_conta(db, conta, dt)
+    if fatura_pai:
+        pai.operacoes_fatura = fatura_pai
+        faturas.add(fatura_pai)
+
     db.add(pai)
     db.flush()
 
-    faturas: Set[int] = set()
     for f in filhos_d:
         _criar_filho(db, pai, f, faturas)
     db.commit()
@@ -305,6 +312,99 @@ def criar_agrupado(
     )
     db.commit()
     return pai
+
+
+def converter_em_agrupado(
+    db: Session,
+    op: Operacao,
+    filhos: Optional[List[Union[dict, FilhoDetalhe]]] = None,
+    usuario_id=None,
+) -> Operacao:
+    """Transforma um lançamento existente em pai de um agrupado.
+
+    O valor do pai passa a ser a soma dos filhos (o valor original pode
+    mudar). Se o lançamento for uma transferência com par, a perna de
+    destino é removida — os detalhes passam a definir os destinos.
+    """
+    # Transferência recebida (entrada/valor positivo): converte pela perna de
+    # saída (origem), que é o pai canônico no modelo de agrupamento.
+    if (
+        int(op.operacoes_tipo or 0) == TIPO_TRANSFERENCIA
+        and (op.operacoes_valor or 0) > 0
+        and op.operacoes_transf_rel
+    ):
+        par = db.get(Operacao, op.operacoes_transf_rel)
+        if par is not None:
+            op = par
+
+    if op.operacoes_agrupado:
+        raise AgrupamentoError(["Este lançamento já é um agrupado."])
+    if op.operacoes_pai_id:
+        raise AgrupamentoError(
+            ["Este lançamento já é detalhe de outro lançamento."]
+        )
+
+    tipo_i = int(op.operacoes_tipo or 0)
+    if not suporta_agrupamento(tipo_i):
+        raise AgrupamentoError(
+            [f"Tipo de lançamento '{tipo_i}' não suporta agrupamento."]
+        )
+
+    filhos_d = [
+        f if isinstance(f, FilhoDetalhe) else FilhoDetalhe.de_dict(f)
+        for f in (filhos or [])
+    ]
+    # Valida composição; o valor do pai será a soma dos filhos.
+    _validar(db, tipo_i, op.operacoes_conta, filhos_d, valor_pai=None)
+
+    faturas: Set[int] = set()
+
+    from app.routers.lancamentos import _desvincular_pending_confirmado
+
+    # Transferência com par: remove a perna de destino (os detalhes definem
+    # os destinos) para não contar o movimento duas vezes.
+    if op.operacoes_transf_rel:
+        par = db.get(Operacao, op.operacoes_transf_rel)
+        if par is not None:
+            if par.operacoes_fatura:
+                faturas.add(par.operacoes_fatura)
+            _desvincular_pending_confirmado(db, [par.operacoes_id])
+            db.delete(par)
+        op.operacoes_transf_rel = None
+
+    op.operacoes_agrupado = 1
+    # Conta cartão: garante vínculo do pai com a fatura (as pernas cobertas
+    # ficam fora das somas, então quem representa o valor é o pai).
+    if not op.operacoes_fatura:
+        fatura_pai = _fatura_da_conta(
+            db, op.operacoes_conta, op.operacoes_data_lancamento
+        )
+        if fatura_pai:
+            op.operacoes_fatura = fatura_pai
+            faturas.add(fatura_pai)
+    db.add(op)
+    db.flush()
+
+    for f in filhos_d:
+        _criar_filho(db, op, f, faturas)
+
+    # Valor do pai = soma dos filhos (pode diferir do valor original).
+    recalcular_pai(db, op)
+    db.commit()
+
+    for fid in faturas:
+        recalcular_total_fatura(db, fid)
+
+    log_evento(
+        db,
+        "UPDATE",
+        "AGRUPAMENTO",
+        op.operacoes_id,
+        f"Lançamento '{op.operacoes_descricao}' detalhado com {len(filhos_d)} detalhe(s)",
+        usuario_id,
+    )
+    db.commit()
+    return op
 
 
 def recalcular_pai(db: Session, pai: Operacao) -> Decimal:
@@ -336,6 +436,38 @@ def _filhos_de(db: Session, pai: Operacao) -> List[Operacao]:
         .order_by(Operacao.operacoes_id)
         .all()
     )
+
+
+def detalhes_por_pai(db: Session, pai_ids) -> dict:
+    """Mapa `{pai_id: [filho, ...]}` para renderizar a linha expansível.
+
+    Carrega conta e par (destino das transferências) em lote, evitando
+    N+1 no extrato.
+    """
+    ids = [int(i) for i in (pai_ids or []) if i]
+    if not ids:
+        return {}
+
+    from sqlalchemy.orm import joinedload
+
+    filhos = (
+        db.query(Operacao)
+        .options(
+            joinedload(Operacao.conta),
+            joinedload(Operacao.transf_rel_obj).joinedload(Operacao.conta),
+        )
+        .filter(
+            Operacao.operacoes_pai_id.in_(ids),
+            Operacao.operacoes_validacao == 1,
+        )
+        .order_by(Operacao.operacoes_id)
+        .all()
+    )
+
+    mapa: dict = {i: [] for i in ids}
+    for f in filhos:
+        mapa.setdefault(f.operacoes_pai_id, []).append(f)
+    return mapa
 
 
 def detalhar_agrupado(db: Session, pai: Operacao) -> dict:
@@ -500,6 +632,13 @@ def editar_filho(
     return filho
 
 
+def _promover_filho_a_independente(filho: Operacao) -> None:
+    """Destaca um filho do agrupamento, tornando-o lançamento normal."""
+    filho.operacoes_pai_id = None
+    # Perna coberta (sem_saldo=1) passa a ser lançamento real/visível.
+    filho.operacoes_sem_saldo = 0
+
+
 def remover_filho(db: Session, filho: Operacao, usuario_id=None) -> Operacao:
     """Remove um detalhe (e o par) e recalcula o pai."""
     pai = db.get(Operacao, filho.operacoes_pai_id)
@@ -552,6 +691,84 @@ def remover_filho(db: Session, filho: Operacao, usuario_id=None) -> Operacao:
     )
     db.commit()
     return pai
+
+
+def desvincular_filho(db: Session, filho: Operacao, usuario_id=None) -> dict:
+    """Destaca um filho do agrupamento (vira lançamento independente).
+
+    Não apaga o lançamento. Recalcula o pai; se restar apenas 1 filho,
+    dissolve o agrupamento (o pai-espelho é removido e o filho restante
+    vira lançamento normal), conforme regra de negócio.
+    """
+    pai = db.get(Operacao, filho.operacoes_pai_id)
+    if pai is None:
+        raise AgrupamentoError(["Lançamento detalhado não encontrado."])
+
+    irmaos = [o for o in _filhos_de(db, pai) if o.operacoes_id != filho.operacoes_id]
+    pai_id = int(pai.operacoes_id)
+
+    # destaca o filho solicitado
+    _promover_filho_a_independente(filho)
+    db.add(filho)
+    db.flush()
+
+    if not irmaos:
+        # Era o único: remove o pai-espelho e deixa o filho como lançamento real.
+        from app.routers.lancamentos import _desvincular_pending_confirmado
+
+        _desvincular_pending_confirmado(db, [pai_id])
+        faturas = {pai.operacoes_fatura} if pai.operacoes_fatura else set()
+        db.delete(pai)
+        db.commit()
+        for fid in faturas:
+            if fid:
+                recalcular_total_fatura(db, fid)
+        log_evento(
+            db, "UPDATE", "AGRUPAMENTO", pai_id,
+            f"Agrupamento desfeito ao desvincular o único detalhe #{filho.operacoes_id}",
+            usuario_id,
+        )
+        db.commit()
+        return {"dissolvido": True, "pai_id": pai_id, "filho_id": int(filho.operacoes_id)}
+
+    if len(irmaos) == 1:
+        # Vai sobrar 1: dissolve o agrupamento inteiro (o restante também vira normal).
+        restante = irmaos[0]
+        _promover_filho_a_independente(restante)
+        db.add(restante)
+        from app.routers.lancamentos import _desvincular_pending_confirmado
+
+        faturas = {pai.operacoes_fatura} if pai.operacoes_fatura else set()
+        _desvincular_pending_confirmado(db, [pai_id])
+        desc = pai.operacoes_descricao
+        db.delete(pai)
+        db.commit()
+        for fid in faturas:
+            if fid:
+                recalcular_total_fatura(db, fid)
+        log_evento(
+            db, "UPDATE", "AGRUPAMENTO", pai_id,
+            f"Agrupamento '{desc}' desfeito (restou 1 transação após desvincular)",
+            usuario_id,
+        )
+        db.commit()
+        return {
+            "dissolvido": True,
+            "pai_id": pai_id,
+            "filho_id": int(filho.operacoes_id),
+            "restante_id": int(restante.operacoes_id),
+        }
+
+    # Ainda há 2+ irmãos: recalcula o pai e mantém agrupamento.
+    recalcular_pai(db, pai)
+    db.commit()
+    log_evento(
+        db, "UPDATE", "AGRUPAMENTO", pai_id,
+        f"Detalhe #{filho.operacoes_id} desvinculado do lançamento agrupado",
+        usuario_id,
+    )
+    db.commit()
+    return {"dissolvido": False, "pai_id": pai_id, "filho_id": int(filho.operacoes_id)}
 
 
 def editar_pai(
@@ -649,6 +866,82 @@ def excluir_agrupado(db: Session, pai: Operacao, usuario_id=None) -> Set[int]:
     for fid in faturas:
         recalcular_total_fatura(db, fid)
     return faturas
+
+
+def agrupar_lancamentos_existentes(
+    db: Session,
+    pai: Operacao,
+    filhos_ops: List[Operacao],
+    usuario_id=None,
+) -> Operacao:
+    """Agrupa lançamentos existentes sob um pai (o pai vira espelho/soma).
+
+    Usado na conciliação (ex.: vários pagamentos OFX vinculados ao mesmo item).
+    - O pai deve ser um lançamento simples (não agrupado, não filho).
+    - Os filhos viram detalhes do pai; sem_saldo é calculado pela conta do pai.
+    - Valor do pai passa a ser a soma dos filhos (automático).
+    """
+    if pai.operacoes_agrupado:
+        raise AgrupamentoError(["O lançamento de destino já é um agrupado."])
+    if pai.operacoes_pai_id:
+        raise AgrupamentoError(["O lançamento de destino já é detalhe de outro agrupado."])
+    if not filhos_ops:
+        raise AgrupamentoError(["Selecione ao menos um lançamento para agrupar."])
+
+    tipo_pai = int(pai.operacoes_tipo or 0)
+    if not suporta_agrupamento(tipo_pai):
+        raise AgrupamentoError([f"Tipo de lançamento '{tipo_pai}' não suporta agrupamento."])
+
+    vistos = set()
+    for f in filhos_ops:
+        fid = int(f.operacoes_id)
+        if fid == int(pai.operacoes_id):
+            raise AgrupamentoError(["O lançamento de destino não pode ser também um detalhe."])
+        if fid in vistos:
+            continue
+        vistos.add(fid)
+        if f.operacoes_agrupado:
+            raise AgrupamentoError([f"Lançamento #{fid} já é um agrupado."])
+        if f.operacoes_pai_id:
+            raise AgrupamentoError([f"Lançamento #{fid} já pertence a um agrupado."])
+
+    conta_pai = pai.operacoes_conta
+    pai.operacoes_agrupado = 1
+    db.add(pai)
+    db.flush()
+
+    faturas: Set[int] = set()
+    if pai.operacoes_fatura:
+        faturas.add(pai.operacoes_fatura)
+
+    for f in filhos_ops:
+        f.operacoes_pai_id = pai.operacoes_id
+        f.operacoes_sem_saldo = sem_saldo_de(f.operacoes_conta, conta_pai)
+        if not f.operacoes_grupo_id:
+            f.operacoes_grupo_id = _novo_grupo()
+        # se o pai está numa fatura de cartão e o filho coberto não está, vincula
+        if pai.operacoes_fatura and not f.operacoes_fatura and f.operacoes_sem_saldo == 1:
+            f.operacoes_fatura = pai.operacoes_fatura
+        if f.operacoes_fatura:
+            faturas.add(f.operacoes_fatura)
+        db.add(f)
+
+    recalcular_pai(db, pai)
+    db.commit()
+
+    for fid in faturas:
+        recalcular_total_fatura(db, fid)
+
+    log_evento(
+        db,
+        "UPDATE",
+        "AGRUPAMENTO",
+        pai.operacoes_id,
+        f"Lançamentos agrupados ao item '{pai.operacoes_descricao}' ({len(filhos_ops)} detalhe(s))",
+        usuario_id,
+    )
+    db.commit()
+    return pai
 
 
 def excluir_com_agrupamento(
