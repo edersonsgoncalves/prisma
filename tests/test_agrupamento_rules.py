@@ -88,9 +88,11 @@ def test_pai_transferencia_destinos_variados_ok():
 
 
 def test_pai_pagamento_fatura_aceita_despesa_e_transferencia():
+    # Pagamento de fatura: destino fixo = cartão/fatura (conta do pai),
+    # origens podem variar (transferências chegando no cartão).
     filhos = [
-        filho(TIPO_DESPESA, CONTA_B, "700.00"),
-        filho(TIPO_TRANSFERENCIA, CONTA_A, "300.00", destino=CONTA_C),
+        filho(TIPO_DESPESA, CONTA_A, "700.00"),
+        filho(TIPO_TRANSFERENCIA, CONTA_B, "300.00", destino=CONTA_A),
     ]
     erros = validar_composicao(
         TIPO_PAGAMENTO_FATURA, CONTA_A, filhos, valor_pai="1000.00"
@@ -167,7 +169,8 @@ def test_valor_pai_assinado():
     assert valor_pai_assinado(TIPO_RECEITA, Decimal("100")) == Decimal("100")
     assert valor_pai_assinado(TIPO_DESPESA, Decimal("100")) == Decimal("-100")
     assert valor_pai_assinado(TIPO_TRANSFERENCIA, Decimal("100")) == Decimal("-100")
-    assert valor_pai_assinado(TIPO_PAGAMENTO_FATURA, Decimal("100")) == Decimal("-100")
+    # Pagamento de fatura: pai é a entrada no cartão/fatura (positivo)
+    assert valor_pai_assinado(TIPO_PAGAMENTO_FATURA, Decimal("100")) == Decimal("100")
 
 
 def test_filho_de_dict():

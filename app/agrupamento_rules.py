@@ -131,8 +131,12 @@ def soma_filhos(filhos: Iterable[FilhoDetalhe]) -> Decimal:
 
 
 def valor_pai_assinado(tipo_pai: int, soma: Decimal) -> Decimal:
-    """Valor do pai assinado: receita positiva; débito/pagamento/transferência negativo."""
-    if int(tipo_pai) == TIPO_RECEITA:
+    """Valor do pai assinado.
+
+    Entrada (receita, pagamento de fatura no cartão): positivo.
+    Saída (despesa, transferência): negativo.
+    """
+    if int(tipo_pai) in (TIPO_RECEITA, TIPO_PAGAMENTO_FATURA):
         return abs(soma)
     return -abs(soma)
 
@@ -212,7 +216,7 @@ def validar_composicao(
             elif f.conta and int(f.conta_destino) == int(f.conta):
                 erros.append(f"{rotulo}: a conta de destino deve ser diferente da origem.")
             elif conta_pai:
-                if tipo_pai_i == TIPO_RECEITA:
+                if tipo_pai_i in (TIPO_RECEITA, TIPO_PAGAMENTO_FATURA):
                     if int(f.conta_destino) != int(conta_pai):
                         erros.append(
                             f"{rotulo}: a transferência deve chegar na conta do "

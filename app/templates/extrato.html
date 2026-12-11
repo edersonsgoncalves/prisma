@@ -1841,10 +1841,10 @@
     box.innerHTML = AG.filhos.map(function(f, i) {
       const transf = String(f.tipo) === '4';
       const temId = !!f.id;
-      // Pai receita (entrada): transferência chega -> destino fixo = pai, escolher ORIGEM.
+      // Pai receita/pagamento de fatura (entrada): transferência chega -> destino fixo = pai, escolher ORIGEM.
       // Pai saída: transferência sai -> origem fixa = pai, escolher DESTINO.
-      const mostrarOrigem = transf && tipoPai === 1;
-      const mostrarDestino = transf && tipoPai !== 1;
+      const mostrarOrigem = transf && (tipoPai === 1 || tipoPai === 0);
+      const mostrarDestino = transf && !(tipoPai === 1 || tipoPai === 0);
       return '<div class="ag-filho">'
         + '<div class="ag-filho-head">'
         + '<span class="text-muted" style="font-size:11px; font-weight:700;">Transação ' + (i + 1)
@@ -1895,7 +1895,7 @@
       const f = AG.filhos[i];
       // garante consistência da ponta fixa (conta do pai)
       if (String(f.tipo) === '4') {
-        if (tipoPai === 1) f.conta_destino = parseInt(contaPai, 10);
+        if (tipoPai === 1 || tipoPai === 0) f.conta_destino = parseInt(contaPai, 10);
         else f.conta = parseInt(contaPai, 10);
       } else {
         f.conta = parseInt(contaPai, 10);
@@ -1903,7 +1903,7 @@
       }
       agOpcoesTipos(el.querySelector('.ag-s-tipo'), tipoPai, f.tipo);
       const contaSel = el.querySelector('.ag-s-conta');
-      if (contaSel) agOpcoesContas(contaSel, f.conta, (tipoPai === 1 ? 'Selecione a origem...' : null));
+      if (contaSel) agOpcoesContas(contaSel, f.conta, ((tipoPai === 1 || tipoPai === 0) ? 'Selecione a origem...' : null));
       const dest = el.querySelector('.ag-s-dest');
       if (dest) agOpcoesContas(dest, f.conta_destino, 'Selecione...');
       const cat = el.querySelector('.ag-s-cat');
@@ -2050,9 +2050,9 @@
       return;
     }
     // Transferência: a direção depende do pai.
-    // Pai receita (entrada): destino = conta do pai (fixo), escolher ORIGEM.
+    // Pai receita/pagamento de fatura (entrada): destino = conta do pai (fixo), escolher ORIGEM.
     // Pai despesa/pag.fatura/transferência (saída): origem = conta do pai (fixo), escolher DESTINO.
-    if (tipoPai === 1) {
+    if (tipoPai === 1 || tipoPai === 0) {
       contaGroup.style.display = '';
       destGroup.style.display = 'none';
       document.getElementById('nfContaLabel').textContent = 'Conta de origem';
@@ -2079,7 +2079,7 @@
     const valor = agParse(document.getElementById('nfValor').value);
     let destino = null;
     if (tipo === 4) {
-      if (tipoPai === 1) {
+      if (tipoPai === 1 || tipoPai === 0) {
         // entrada: destino é a conta do pai, origem escolhida pelo usuário
         destino = contaPai;
       } else {

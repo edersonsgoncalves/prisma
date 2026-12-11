@@ -327,16 +327,18 @@ def converter_em_agrupado(
     mudar). Se o lançamento for uma transferência com par, a perna de
     destino é removida — os detalhes passam a definir os destinos.
     """
-    # Transferência/pagamento recebido (entrada/valor positivo): converte pela
-    # perna de saída (origem), que é o pai canônico no modelo de agrupamento.
-    if (
-        int(op.operacoes_tipo or 0) in (TIPO_TRANSFERENCIA, TIPO_PAGAMENTO_FATURA)
-        and (op.operacoes_valor or 0) > 0
-        and op.operacoes_transf_rel
-    ):
+    # Canonicaliza o par para o lado "pai" correto:
+    # - transferência: pai = perna de saída (negativa/origem)
+    # - pagamento de fatura: pai = perna de entrada no cartão/fatura (positiva),
+    #   pois o destino fixo é o cartão/fatura e as origens variam.
+    if op.operacoes_transf_rel:
         par = db.get(Operacao, op.operacoes_transf_rel)
         if par is not None:
-            op = par
+            tipo_i0 = int(op.operacoes_tipo or 0)
+            if tipo_i0 == TIPO_TRANSFERENCIA and (op.operacoes_valor or 0) > 0:
+                op = par
+            elif tipo_i0 == TIPO_PAGAMENTO_FATURA and (op.operacoes_valor or 0) < 0:
+                op = par
 
     if op.operacoes_agrupado:
         raise AgrupamentoError(["Este lançamento já é um agrupado."])
