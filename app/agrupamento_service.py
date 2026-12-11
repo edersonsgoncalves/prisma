@@ -384,7 +384,8 @@ def converter_em_agrupado(
         )
         if fatura_pai:
             op.operacoes_fatura = fatura_pai
-            faturas.add(fatura_pai)
+    if op.operacoes_fatura:
+        faturas.add(op.operacoes_fatura)
     db.add(op)
     db.flush()
 
