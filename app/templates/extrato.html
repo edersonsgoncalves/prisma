@@ -2095,7 +2095,7 @@
     if (!conta) return await showAlertModal('Selecione a conta da transação.', { title: 'Atenção' });
     if (!(valor > 0)) return await showAlertModal('Informe um valor maior que zero.', { title: 'Atenção' });
     if (tipo === 4 && (!destino || destino === conta)) {
-      const msg = (tipoPai === 1)
+      const msg = (tipoPai === 1 || tipoPai === 0)
         ? 'Selecione a conta de origem (diferente da conta do lançamento).'
         : 'Selecione a conta destino (diferente da conta do lançamento).';
       return await showAlertModal(msg, { title: 'Atenção' });
