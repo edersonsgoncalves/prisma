@@ -21,13 +21,13 @@ TIPO_TRANSFERENCIA = 4
 TOLERANCIA = Decimal("0.01")
 
 # Filhos permitidos por tipo de pai:
-# - Saída (Despesa=3, Pagamento de fatura=0, Transferência saída=4):
-#   despesas (em qualquer conta) e transferências saindo da conta do pai.
-# - Entrada (Receita=1): receitas (em qualquer conta) e transferências
-#   chegando na conta do pai.
-# (uma transferência de entrada agrupada é representada como pai Receita).
+# - Pagamento de fatura (0, entrada no cartão/fatura): só transferências
+#   chegando na conta do pai (origem variável, destino fixo = cartão/fatura).
+# - Saída (Despesa=3, Transferência saída=4): despesas e transferências
+#   saindo da conta do pai.
+# - Entrada (Receita=1): receitas e transferências chegando na conta do pai.
 _FILHOS_PERMITIDOS: Dict[int, set] = {
-    TIPO_PAGAMENTO_FATURA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},
+    TIPO_PAGAMENTO_FATURA: {TIPO_TRANSFERENCIA},
     TIPO_DESPESA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},
     TIPO_RECEITA: {TIPO_RECEITA, TIPO_TRANSFERENCIA},
     TIPO_TRANSFERENCIA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},

@@ -87,12 +87,12 @@ def test_pai_transferencia_destinos_variados_ok():
     assert erros == []
 
 
-def test_pai_pagamento_fatura_aceita_despesa_e_transferencia():
+def test_pai_pagamento_fatura_aceita_apenas_transferencias_de_origem():
     # Pagamento de fatura: destino fixo = cartão/fatura (conta do pai),
     # origens podem variar (transferências chegando no cartão).
     filhos = [
-        filho(TIPO_DESPESA, CONTA_A, "700.00"),
-        filho(TIPO_TRANSFERENCIA, CONTA_B, "300.00", destino=CONTA_A),
+        filho(TIPO_TRANSFERENCIA, CONTA_B, "700.00", destino=CONTA_A),
+        filho(TIPO_TRANSFERENCIA, CONTA_C, "300.00", destino=CONTA_A),
     ]
     erros = validar_composicao(
         TIPO_PAGAMENTO_FATURA, CONTA_A, filhos, valor_pai="1000.00"
@@ -100,11 +100,21 @@ def test_pai_pagamento_fatura_aceita_despesa_e_transferencia():
     assert erros == []
 
 
+def test_pai_pagamento_fatura_rejeita_despesa_como_filho():
+    filhos = [filho(TIPO_DESPESA, CONTA_A, "700.00")]
+    erros = validar_composicao(
+        TIPO_PAGAMENTO_FATURA, CONTA_A, filhos, valor_pai="700.00"
+    )
+    assert any("não é permitido" in e.lower() for e in erros)
+
+
 def test_tipos_filho_permitidos():
     assert tipos_filho_permitidos(TIPO_RECEITA) == [TIPO_RECEITA, TIPO_TRANSFERENCIA]
     # Transferência (saída) também aceita despesa como filho
     assert tipos_filho_permitidos(TIPO_TRANSFERENCIA) == [TIPO_DESPESA, TIPO_TRANSFERENCIA]
     assert tipos_filho_permitidos(TIPO_DESPESA) == [TIPO_DESPESA, TIPO_TRANSFERENCIA]
+    # Pagamento de fatura: só transferências (origem variável -> cartão)
+    assert tipos_filho_permitidos(TIPO_PAGAMENTO_FATURA) == [TIPO_TRANSFERENCIA]
     assert suporta_agrupamento(TIPO_DESPESA) is True
     assert suporta_agrupamento(99) is False
     assert suporta_agrupamento(None) is False

@@ -2080,7 +2080,8 @@
     let destino = null;
     if (tipo === 4) {
       if (tipoPai === 1 || tipoPai === 0) {
-        // entrada: destino é a conta do pai, origem escolhida pelo usuário
+        // entrada: destino é a conta do pai (cartão/fatura), origem escolhida pelo usuário
+        conta = parseInt(document.getElementById('nfConta').value, 10) || null;
         destino = contaPai;
       } else {
         // saída: origem é a conta do pai, destino escolhido pelo usuário
