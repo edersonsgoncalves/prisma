@@ -561,7 +561,7 @@
                     data-parcela="{{ op.operacoes_parcela or '' }}"
                     data-recorrencia="{{ op.operacoes_recorrencia or '' }}"
                     onclick="openEditOpModal(this)">Editar</button>
-                  {% if not op.operacoes_agrupado and not op.operacoes_pai_id and op.operacoes_tipo in [0,1,3,4] and (not op.operacoes_transf_rel or op.operacoes_tipo == 4) %}
+                  {% if not op.operacoes_agrupado and not op.operacoes_pai_id and op.operacoes_tipo in [0,1,3,4] and (not op.operacoes_transf_rel or op.operacoes_tipo in [0,4]) %}
                   <button type="button" onclick="abrirAgrupado('converter', {{ op.operacoes_id }})">Detalhar este lançamento</button>
                   {% endif %}
                 {% endif %}

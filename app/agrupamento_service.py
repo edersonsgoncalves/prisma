@@ -22,6 +22,7 @@ from typing import List, Optional, Set, Tuple, Union
 from sqlalchemy.orm import Session
 
 from app.agrupamento_rules import (
+    TIPO_PAGAMENTO_FATURA,
     TIPO_RECEITA,
     TIPO_TRANSFERENCIA,
     FilhoDetalhe,
@@ -326,10 +327,10 @@ def converter_em_agrupado(
     mudar). Se o lançamento for uma transferência com par, a perna de
     destino é removida — os detalhes passam a definir os destinos.
     """
-    # Transferência recebida (entrada/valor positivo): converte pela perna de
-    # saída (origem), que é o pai canônico no modelo de agrupamento.
+    # Transferência/pagamento recebido (entrada/valor positivo): converte pela
+    # perna de saída (origem), que é o pai canônico no modelo de agrupamento.
     if (
-        int(op.operacoes_tipo or 0) == TIPO_TRANSFERENCIA
+        int(op.operacoes_tipo or 0) in (TIPO_TRANSFERENCIA, TIPO_PAGAMENTO_FATURA)
         and (op.operacoes_valor or 0) > 0
         and op.operacoes_transf_rel
     ):
