@@ -539,6 +539,7 @@ async def editar_get(
         "data": op.operacoes_data_lancamento.isoformat() if op.operacoes_data_lancamento else None,
         "categoria": int(op.operacoes_categoria) if op.operacoes_categoria is not None else None,
         "conta": conta_origem_safe,
+        "conta_real": int(op.operacoes_conta) if op.operacoes_conta is not None else None,
         "transf_rel": int(op.operacoes_transf_rel) if op.operacoes_transf_rel else None,
         "conta_destino": conta_destino_safe,
         "transf_rel": int(op.operacoes_transf_rel) if op.operacoes_transf_rel is not None else None,

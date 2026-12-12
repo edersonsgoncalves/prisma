@@ -2150,13 +2150,6 @@
 
     const op = await agApi('/lancamentos/editar/' + id);
     if (!op) return;
-    AG.paiId = id;
-    agSetOpcaoFatura(true);
-    contaSel.value = String(op.conta);
-    tipoSel.value = String(op.tipo);
-    document.getElementById('agDesc').value = op.descricao || '';
-    document.getElementById('agData').value = agDataISO(op.data);
-
     if (modo === 'converter') {
       // Pagamento de fatura: o pai deve ser a perna do cartão/fatura (entrada).
       // Transferência: o pai deve ser a perna de saída (origem).
@@ -2166,6 +2159,19 @@
       if (op.tipo === 4 && op.transf_rel && op.valor_real > 0) {
         return abrirAgrupado('converter', op.transf_rel);
       }
+    }
+    AG.paiId = id;
+    agSetOpcaoFatura(true);
+    // Para pagamento de fatura (entrada no cartão), a conta do pai é a conta
+    // real do lançamento (cartão), não a "origem" normalizada pelo endpoint.
+    const contaPaiForm = (op.tipo === 0 && (op.valor_real || 0) >= 0 && op.conta_real)
+      ? op.conta_real : op.conta;
+    contaSel.value = String(contaPaiForm);
+    tipoSel.value = String(op.tipo);
+    document.getElementById('agDesc').value = op.descricao || '';
+    document.getElementById('agData').value = agDataISO(op.data);
+
+    if (modo === 'converter') {
       document.getElementById('agTitulo').innerText = 'Detalhar lançamento em transações';
       document.getElementById('agFixo').style.display = '';
       document.getElementById('agFixoDesc').innerText = op.descricao || '—';
