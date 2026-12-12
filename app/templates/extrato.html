@@ -1345,7 +1345,7 @@
       <div class="form-group">
         <label class="form-label">Conta principal</label>
         <select id="agConta" class="form-control">
-          {% for c in contas_todas %}
+          {% for c in contas_agrupado %}
           <option value="{{ c.conta_id }}" {{ 'selected' if conta_id and (conta_id == c.conta_id or conta_id|string == c.conta_id|string) }}>{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta, '') }})</option>
           {% endfor %}
         </select>

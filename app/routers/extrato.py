@@ -187,6 +187,7 @@ async def extrato_unificado(
         "saldo_anterior": saldo_anterior,
         "categorias": categorias,
         "contas_todas": contas_todas,
+        "contas_agrupado": contas_agrupado,
         "projetos": projetos,
         "tipos_conta_map": mapa_tipo_conta,
         "mes": m,
