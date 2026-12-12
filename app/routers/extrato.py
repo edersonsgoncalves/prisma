@@ -157,6 +157,7 @@ async def extrato_unificado(
         1: "Corrente",
         2: "Espécie",
         3: "Financeiro",
+        4: "Cartão de Crédito",
         5: "Investimento",
         6: "Financeiro"
     }
