@@ -2158,6 +2158,14 @@
     document.getElementById('agData').value = agDataISO(op.data);
 
     if (modo === 'converter') {
+      // Pagamento de fatura: o pai deve ser a perna do cartão/fatura (entrada).
+      // Transferência: o pai deve ser a perna de saída (origem).
+      if (op.tipo === 0 && op.transf_rel && op.valor_real < 0) {
+        return abrirAgrupado('converter', op.transf_rel);
+      }
+      if (op.tipo === 4 && op.transf_rel && op.valor_real > 0) {
+        return abrirAgrupado('converter', op.transf_rel);
+      }
       document.getElementById('agTitulo').innerText = 'Detalhar lançamento em transações';
       document.getElementById('agFixo').style.display = '';
       document.getElementById('agFixoDesc').innerText = op.descricao || '—';
