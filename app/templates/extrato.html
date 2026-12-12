@@ -2023,7 +2023,7 @@
     if (permitidos.length === 1) {
       document.getElementById('nfTipo').value = String(permitidos[0]);
     }
-    agOpcoesContas(document.getElementById('nfConta'), document.getElementById('agConta').value);
+    agOpcoesContas(document.getElementById('nfConta'), null, 'Selecione a origem...');
     agOpcoesContas(document.getElementById('nfDestino'), null, 'Selecione...');
     document.getElementById('nfValor').value = '';
     document.getElementById('nfDesc').value = '';
