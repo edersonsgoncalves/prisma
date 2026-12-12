@@ -149,6 +149,7 @@ async def extrato_unificado(
         Categoria.categorias_nome
     ).all()
     contas_todas = db.query(ContaBancaria).filter(ContaBancaria.tipo_conta != 4).order_by(ContaBancaria.nome_conta.asc()).all()
+    contas_agrupado = db.query(ContaBancaria).order_by(ContaBancaria.nome_conta.asc()).all()
     projetos = db.query(Projeto).order_by(Projeto.projetos_nome).all()
     
     mapa_tipo_conta = {
@@ -164,7 +165,7 @@ async def extrato_unificado(
     agrupado_ui = {
         "contas": [
             {"id": c.conta_id, "nome": c.nome_conta, "tipo": c.tipo_conta or 0}
-            for c in contas_todas
+            for c in contas_agrupado
         ],
         "categorias": [
             {"id": cat.categorias_id, "nome": cat.categorias_nome}
