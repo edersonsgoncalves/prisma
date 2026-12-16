@@ -4,6 +4,65 @@
 {% block page_title %}Dashboard{% endblock %}
 
 {% block content %}
+<!-- Mobile (Stitch) -->
+<div class="mobile-only">
+  <section class="m-page-head">
+    <div>
+      <h1>Visão Geral</h1>
+      <p>Olá, {{ sessao.login | capitalize }}!</p>
+    </div>
+    <div class="m-month" aria-label="Período">
+      <button type="button" class="mobile-icon-btn" aria-label="Mês anterior" onclick="changeChartPeriod(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
+      <span>{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
+      <button type="button" class="mobile-icon-btn" aria-label="Próximo mês" onclick="changeChartPeriod(1)"><span class="material-symbols-outlined">chevron_right</span></button>
+    </div>
+  </section>
+
+  <section class="m-hero">
+    <div class="m-hero-top">
+      <span class="m-label">Saldo em Contas</span>
+      <span class="m-pill">{{ contas | length }} contas ativas</span>
+    </div>
+    <p class="m-balance">{{ formata_moeda(total_saldos) }}</p>
+    <div class="m-hero-row">
+      <div class="m-metric">
+        <span class="m-metric-icon green"><span class="material-symbols-outlined">arrow_upward</span></span>
+        <div>
+          <span class="lbl">Receitas</span>
+          <span class="val green">{{ formata_moeda(receitas) }}</span>
+        </div>
+      </div>
+      <div class="m-metric">
+        <span class="m-metric-icon red"><span class="material-symbols-outlined">arrow_downward</span></span>
+        <div>
+          <span class="lbl">Previstas</span>
+          <span class="val red">{{ formata_moeda(despesas_totais) }}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="m-compact-grid">
+    <article class="m-compact">
+      <span class="m-label">Resultado</span>
+      <p class="big {{ 'val-green' if (receitas + despesas_totais) > 0 else 'val-red' }}">{{ formata_moeda(receitas + despesas_totais) }}</p>
+      <div class="sub">Receitas - Despesas</div>
+    </article>
+    <article class="m-compact">
+      <span class="m-label">A Pagar</span>
+      <p class="big val-yellow">{{ formata_moeda(despesas_pendentes) }}</p>
+      <div class="sub">Pendentes no mês</div>
+    </article>
+  </section>
+
+  <section class="m-quick" aria-label="Ações rápidas">
+    <a href="/lancamentos/nova-despesa"><span class="material-symbols-outlined" style="color:var(--m-danger)">add_circle</span><span>Nova Despesa</span></a>
+    <a href="/lancamentos/nova-receita"><span class="material-symbols-outlined" style="color:var(--m-success)">payments</span><span>Nova Receita</span></a>
+  </section>
+</div>
+
+<!-- Desktop -->
+<div class="desktop-only">
 <div class="page-header flex justify-between items-center">
   <div>
     <h1>Visão Geral</h1>
@@ -14,12 +73,13 @@
     <button id="btnEditLayout" class="btn btn-ghost btn-sm" onclick="toggleEditLayout()">✏️ Editar Layout</button>
   </div>
 </div>
+</div>
 
 <!-- ═══ DASHBOARD CONTENT (SORTABLE) ═══ -->
 <div id="dashboard-sortable" class="dashboard-grid">
   
   <!-- Grid de Stats (Cards Superiores) -->
-  <div class="dash-item" data-id="stats">
+  <div class="dash-item desktop-only" data-id="stats">
     <div class="stats-grid">
       <!-- Saldo Total -->
       <div class="stat-card">

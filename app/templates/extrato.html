@@ -249,6 +249,53 @@
 {% endblock %}
 
 {% block content %}
+{% set _mov_mes = operacoes | selectattr('operacoes_efetivado', 'equalto', 1) | sum(attribute='operacoes_valor') %}
+{% set _mov_mes_pend = operacoes | selectattr('operacoes_efetivado', 'equalto', 0) | sum(attribute='operacoes_valor') %}
+
+<!-- Mobile (Stitch) -->
+<div class="mobile-only">
+  <section class="m-page-head">
+    <div>
+      <h1>Movimentações</h1>
+      <p>Histórico do mês</p>
+    </div>
+    <div class="m-month" aria-label="Período">
+      <button type="button" class="mobile-icon-btn" aria-label="Mês anterior" onclick="changeMonth(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
+      <span>{{ mes_por_extenso(mes, ano) }}</span>
+      <button type="button" class="mobile-icon-btn" aria-label="Próximo mês" onclick="changeMonth(1)"><span class="material-symbols-outlined">chevron_right</span></button>
+    </div>
+  </section>
+
+  <section class="m-hero">
+    <div class="m-hero-top">
+      <span class="m-label">Saldo Atual</span>
+      <span class="m-pill" style="font-variant-numeric:tabular-nums;">Previsto: {{ formata_moeda(saldo_anterior + _mov_mes + _mov_mes_pend) }}</span>
+    </div>
+    <p class="m-balance {{ 'val-green' if (saldo_anterior + _mov_mes) >= 0 else 'val-red' }}">{{ formata_moeda(saldo_anterior + _mov_mes) }}</p>
+    <div class="m-hero-row">
+      <div class="m-metric">
+        <div>
+          <span class="lbl">Movimentação</span>
+          <span class="val {{ 'green' if _mov_mes >= 0 else 'red' }}">{{ formata_moeda(_mov_mes) }}</span>
+        </div>
+      </div>
+      <div class="m-metric">
+        <div>
+          <span class="lbl">Previsão de fechamento</span>
+          <span class="val" style="color:var(--m-on-surface);">{{ formata_moeda(saldo_anterior + _mov_mes + _mov_mes_pend) }}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="m-quick" aria-label="Ações rápidas" style="margin-bottom:12px;">
+    <a href="#" onclick="openModal('modalNovoLancamento'); return false;"><span class="material-symbols-outlined" style="color:var(--m-success)">add_circle</span><span>Receita / Despesa</span></a>
+    <a href="#" onclick="openModal('modalNovaTransferencia'); return false;"><span class="material-symbols-outlined" style="color:var(--m-primary)">swap_horiz</span><span>Transferência</span></a>
+  </section>
+</div>
+
+<!-- Desktop -->
+<div class="desktop-only">
 <div class="page-header flex justify-between items-end">
   <div>
     <h1>Movimentações</h1>
@@ -284,6 +331,7 @@
     <div class="stat-value {{ cor_valor(saldo_anterior + mov_mes) }}">{{ formata_moeda(saldo_anterior + mov_mes) }}</div>
     {% if mov_mes_pend != 0 %}<div class="text-muted">Saldo Previsto: {{ formata_moeda(saldo_anterior + mov_mes + mov_mes_pend) }}</div>{% endif %}
   </div>
+</div>
 </div>
 
 <!-- Barra de Filtros -->
