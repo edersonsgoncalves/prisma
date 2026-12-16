@@ -449,6 +449,28 @@
 
 
 {% block content %}
+<!-- Mobile hero (Stitch) -->
+<div class="mobile-only" style="margin-bottom:16px;">
+  <section class="m-page-head" style="margin-bottom:12px;">
+    <div>
+      <h1 style="font-size:22px;">Fatura</h1>
+      <p>{{ fatura.cartao.nome_conta }} · Vence {{ mostra_data(fatura.data_vencimento) }} · {{ status }}</p>
+    </div>
+    <span class="m-pill" style="align-self:flex-start; {% if fatura.fechado %}background:#064E3B;color:#A7F3D0;{% else %}background:#45270A;color:#FDE68A;{% endif %}">{{ status }}</span>
+  </section>
+  <section class="m-hero">
+    <div class="m-hero-top">
+      <span class="m-label">Valor a pagar</span>
+      <span class="m-pill">Fechamento: {{ mostra_data(fatura.data_fechamento) if fatura.data_fechamento is defined and fatura.data_fechamento else '-' }}</span>
+    </div>
+    <p class="m-balance val-red">{{ formata_moeda(stats.total_fatura + (stats.saldo_anterior + stats.total_pago + stats.total_creditos_fatura)) }}</p>
+    <div class="m-hero-row">
+      <div class="m-metric"><div><span class="lbl">Fatura atual</span><span class="val" style="color:var(--m-on-surface);">{{ formata_moeda(stats.total_fatura) }}</span></div></div>
+      <div class="m-metric"><div><span class="lbl">Pagamentos</span><span class="val green">{{ formata_moeda(stats.total_pago) }}</span></div></div>
+    </div>
+  </section>
+</div>
+
 <div class="fatura-layout">
   
   <!-- SIDEBAR: Estatísticas e Navegação -->

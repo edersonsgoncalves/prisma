@@ -249,6 +249,53 @@
 {% endblock %}
 
 {% block content %}
+{% set _mov_mes = operacoes | selectattr('operacoes_efetivado', 'equalto', 1) | sum(attribute='operacoes_valor') %}
+{% set _mov_mes_pend = operacoes | selectattr('operacoes_efetivado', 'equalto', 0) | sum(attribute='operacoes_valor') %}
+
+<!-- Mobile (Stitch) -->
+<div class="mobile-only">
+  <section class="m-page-head">
+    <div>
+      <h1>Movimentações</h1>
+      <p>Histórico do mês</p>
+    </div>
+    <div class="m-month" aria-label="Período">
+      <button type="button" class="mobile-icon-btn" aria-label="Mês anterior" onclick="changeMonth(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
+      <span>{{ mes_por_extenso(mes, ano) }}</span>
+      <button type="button" class="mobile-icon-btn" aria-label="Próximo mês" onclick="changeMonth(1)"><span class="material-symbols-outlined">chevron_right</span></button>
+    </div>
+  </section>
+
+  <section class="m-hero">
+    <div class="m-hero-top">
+      <span class="m-label">Saldo Atual</span>
+      <span class="m-pill" style="font-variant-numeric:tabular-nums;">Previsto: {{ formata_moeda(saldo_anterior + _mov_mes + _mov_mes_pend) }}</span>
+    </div>
+    <p class="m-balance {{ 'val-green' if (saldo_anterior + _mov_mes) >= 0 else 'val-red' }}">{{ formata_moeda(saldo_anterior + _mov_mes) }}</p>
+    <div class="m-hero-row">
+      <div class="m-metric">
+        <div>
+          <span class="lbl">Movimentação</span>
+          <span class="val {{ 'green' if _mov_mes >= 0 else 'red' }}">{{ formata_moeda(_mov_mes) }}</span>
+        </div>
+      </div>
+      <div class="m-metric">
+        <div>
+          <span class="lbl">Previsão de fechamento</span>
+          <span class="val" style="color:var(--m-on-surface);">{{ formata_moeda(saldo_anterior + _mov_mes + _mov_mes_pend) }}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="m-quick" aria-label="Ações rápidas" style="margin-bottom:12px;">
+    <a href="#" onclick="openModal('modalNovoLancamento'); return false;"><span class="material-symbols-outlined" style="color:var(--m-success)">add_circle</span><span>Receita / Despesa</span></a>
+    <a href="#" onclick="openModal('modalNovaTransferencia'); return false;"><span class="material-symbols-outlined" style="color:var(--m-primary)">swap_horiz</span><span>Transferência</span></a>
+  </section>
+</div>
+
+<!-- Desktop -->
+<div class="desktop-only">
 <div class="page-header flex justify-between items-end">
   <div>
     <h1>Movimentações</h1>
@@ -284,6 +331,7 @@
     <div class="stat-value {{ cor_valor(saldo_anterior + mov_mes) }}">{{ formata_moeda(saldo_anterior + mov_mes) }}</div>
     {% if mov_mes_pend != 0 %}<div class="text-muted">Saldo Previsto: {{ formata_moeda(saldo_anterior + mov_mes + mov_mes_pend) }}</div>{% endif %}
   </div>
+</div>
 </div>
 
 <!-- Barra de Filtros -->
@@ -1345,7 +1393,7 @@
       <div class="form-group">
         <label class="form-label">Conta principal</label>
         <select id="agConta" class="form-control">
-          {% for c in contas_todas %}
+          {% for c in contas_agrupado %}
           <option value="{{ c.conta_id }}" {{ 'selected' if conta_id and (conta_id == c.conta_id or conta_id|string == c.conta_id|string) }}>{{ c.nome_conta }} ({{ tipos_conta_map.get(c.tipo_conta, '') }})</option>
           {% endfor %}
         </select>
@@ -1841,10 +1889,10 @@
     box.innerHTML = AG.filhos.map(function(f, i) {
       const transf = String(f.tipo) === '4';
       const temId = !!f.id;
-      // Pai receita (entrada): transferência chega -> destino fixo = pai, escolher ORIGEM.
+      // Pai receita/pagamento de fatura (entrada): transferência chega -> destino fixo = pai, escolher ORIGEM.
       // Pai saída: transferência sai -> origem fixa = pai, escolher DESTINO.
-      const mostrarOrigem = transf && tipoPai === 1;
-      const mostrarDestino = transf && tipoPai !== 1;
+      const mostrarOrigem = transf && (tipoPai === 1 || tipoPai === 0);
+      const mostrarDestino = transf && !(tipoPai === 1 || tipoPai === 0);
       return '<div class="ag-filho">'
         + '<div class="ag-filho-head">'
         + '<span class="text-muted" style="font-size:11px; font-weight:700;">Transação ' + (i + 1)
@@ -1895,7 +1943,7 @@
       const f = AG.filhos[i];
       // garante consistência da ponta fixa (conta do pai)
       if (String(f.tipo) === '4') {
-        if (tipoPai === 1) f.conta_destino = parseInt(contaPai, 10);
+        if (tipoPai === 1 || tipoPai === 0) f.conta_destino = parseInt(contaPai, 10);
         else f.conta = parseInt(contaPai, 10);
       } else {
         f.conta = parseInt(contaPai, 10);
@@ -1903,7 +1951,7 @@
       }
       agOpcoesTipos(el.querySelector('.ag-s-tipo'), tipoPai, f.tipo);
       const contaSel = el.querySelector('.ag-s-conta');
-      if (contaSel) agOpcoesContas(contaSel, f.conta, (tipoPai === 1 ? 'Selecione a origem...' : null));
+      if (contaSel) agOpcoesContas(contaSel, f.conta, ((tipoPai === 1 || tipoPai === 0) ? 'Selecione a origem...' : null));
       const dest = el.querySelector('.ag-s-dest');
       if (dest) agOpcoesContas(dest, f.conta_destino, 'Selecione...');
       const cat = el.querySelector('.ag-s-cat');
@@ -2023,7 +2071,7 @@
     if (permitidos.length === 1) {
       document.getElementById('nfTipo').value = String(permitidos[0]);
     }
-    agOpcoesContas(document.getElementById('nfConta'), document.getElementById('agConta').value);
+    agOpcoesContas(document.getElementById('nfConta'), null, 'Selecione a origem...');
     agOpcoesContas(document.getElementById('nfDestino'), null, 'Selecione...');
     document.getElementById('nfValor').value = '';
     document.getElementById('nfDesc').value = '';
@@ -2050,9 +2098,9 @@
       return;
     }
     // Transferência: a direção depende do pai.
-    // Pai receita (entrada): destino = conta do pai (fixo), escolher ORIGEM.
+    // Pai receita/pagamento de fatura (entrada): destino = conta do pai (fixo), escolher ORIGEM.
     // Pai despesa/pag.fatura/transferência (saída): origem = conta do pai (fixo), escolher DESTINO.
-    if (tipoPai === 1) {
+    if (tipoPai === 1 || tipoPai === 0) {
       contaGroup.style.display = '';
       destGroup.style.display = 'none';
       document.getElementById('nfContaLabel').textContent = 'Conta de origem';
@@ -2079,8 +2127,9 @@
     const valor = agParse(document.getElementById('nfValor').value);
     let destino = null;
     if (tipo === 4) {
-      if (tipoPai === 1) {
-        // entrada: destino é a conta do pai, origem escolhida pelo usuário
+      if (tipoPai === 1 || tipoPai === 0) {
+        // entrada: destino é a conta do pai (cartão/fatura), origem escolhida pelo usuário
+        conta = parseInt(document.getElementById('nfConta').value, 10) || null;
         destino = contaPai;
       } else {
         // saída: origem é a conta do pai, destino escolhido pelo usuário
@@ -2095,7 +2144,7 @@
     if (!conta) return await showAlertModal('Selecione a conta da transação.', { title: 'Atenção' });
     if (!(valor > 0)) return await showAlertModal('Informe um valor maior que zero.', { title: 'Atenção' });
     if (tipo === 4 && (!destino || destino === conta)) {
-      const msg = (tipoPai === 1)
+      const msg = (tipoPai === 1 || tipoPai === 0)
         ? 'Selecione a conta de origem (diferente da conta do lançamento).'
         : 'Selecione a conta destino (diferente da conta do lançamento).';
       return await showAlertModal(msg, { title: 'Atenção' });
@@ -2149,9 +2198,23 @@
 
     const op = await agApi('/lancamentos/editar/' + id);
     if (!op) return;
+    if (modo === 'converter') {
+      // Pagamento de fatura: o pai deve ser a perna do cartão/fatura (entrada).
+      // Transferência: o pai deve ser a perna de saída (origem).
+      if (op.tipo === 0 && op.transf_rel && op.valor_real < 0) {
+        return abrirAgrupado('converter', op.transf_rel);
+      }
+      if (op.tipo === 4 && op.transf_rel && op.valor_real > 0) {
+        return abrirAgrupado('converter', op.transf_rel);
+      }
+    }
     AG.paiId = id;
     agSetOpcaoFatura(true);
-    contaSel.value = String(op.conta);
+    // Para pagamento de fatura (entrada no cartão), a conta do pai é a conta
+    // real do lançamento (cartão), não a "origem" normalizada pelo endpoint.
+    const contaPaiForm = (op.tipo === 0 && (op.valor_real || 0) >= 0 && op.conta_real)
+      ? op.conta_real : op.conta;
+    contaSel.value = String(contaPaiForm);
     tipoSel.value = String(op.tipo);
     document.getElementById('agDesc').value = op.descricao || '';
     document.getElementById('agData').value = agDataISO(op.data);
