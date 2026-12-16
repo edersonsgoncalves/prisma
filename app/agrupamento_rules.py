@@ -21,11 +21,12 @@ TIPO_TRANSFERENCIA = 4
 TOLERANCIA = Decimal("0.01")
 
 # Filhos permitidos por tipo de pai:
-# - Saída (Despesa=3, Pagamento de fatura=0, Transferência saída=4):
-#   despesas (em qualquer conta) e transferências saindo da conta do pai.
-# - Entrada (Receita=1): receitas (em qualquer conta) e transferências
-#   chegando na conta do pai.
-# (uma transferência de entrada agrupada é representada como pai Receita).
+# - Pagamento de fatura (0, entrada no cartão/fatura): despesas ou
+#   transferências chegando na conta do pai (origem variável, destino fixo
+#   = cartão/fatura).
+# - Saída (Despesa=3, Transferência saída=4): despesas e transferências
+#   saindo da conta do pai.
+# - Entrada (Receita=1): receitas e transferências chegando na conta do pai.
 _FILHOS_PERMITIDOS: Dict[int, set] = {
     TIPO_PAGAMENTO_FATURA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},
     TIPO_DESPESA: {TIPO_DESPESA, TIPO_TRANSFERENCIA},
@@ -131,8 +132,12 @@ def soma_filhos(filhos: Iterable[FilhoDetalhe]) -> Decimal:
 
 
 def valor_pai_assinado(tipo_pai: int, soma: Decimal) -> Decimal:
-    """Valor do pai assinado: receita positiva; débito/pagamento/transferência negativo."""
-    if int(tipo_pai) == TIPO_RECEITA:
+    """Valor do pai assinado.
+
+    Entrada (receita, pagamento de fatura no cartão): positivo.
+    Saída (despesa, transferência): negativo.
+    """
+    if int(tipo_pai) in (TIPO_RECEITA, TIPO_PAGAMENTO_FATURA):
         return abs(soma)
     return -abs(soma)
 
@@ -212,7 +217,7 @@ def validar_composicao(
             elif f.conta and int(f.conta_destino) == int(f.conta):
                 erros.append(f"{rotulo}: a conta de destino deve ser diferente da origem.")
             elif conta_pai:
-                if tipo_pai_i == TIPO_RECEITA:
+                if tipo_pai_i in (TIPO_RECEITA, TIPO_PAGAMENTO_FATURA):
                     if int(f.conta_destino) != int(conta_pai):
                         erros.append(
                             f"{rotulo}: a transferência deve chegar na conta do "

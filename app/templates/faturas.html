@@ -160,9 +160,16 @@
   }
 </style>
 
-<div class="page-header mb-6">
-  <h1>Faturas e Cartões</h1>
-  <p>Gestão centralizada dos seus cartões de crédito.</p>
+<div class="page-header mb-6" style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+  <div>
+    <h1 class="mobile-only" style="margin:0;">Faturas</h1>
+    <h1 class="desktop-only" style="margin:0;">Faturas e Cartões</h1>
+    <p style="margin:4px 0 0;">Gestão centralizada dos seus cartões de crédito.</p>
+  </div>
+  <a href="/importar-fatura" class="btn btn-secondary btn-sm" style="white-space:nowrap; display:inline-flex; align-items:center; gap:6px;">
+    <span class="material-symbols-outlined" style="font-size:18px;">picture_as_pdf</span>
+    <span>Importar PDF</span>
+  </a>
 </div>
 
 <div class="cartoes-wrapper">

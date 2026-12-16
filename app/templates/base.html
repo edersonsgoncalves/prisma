@@ -7,6 +7,7 @@
   <title>{% block title %}Prisma{% endblock %} — Pri$ma</title>
   <meta name="description" content="Sistema de Gerenciamento de Finanças Pessoais">
   <link rel="stylesheet" href="/static/css/main.css?v=1.2">
+  <link rel="stylesheet" href="/static/css/mobile-prisma.css?v=1.0">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
   {% block extra_head %}{% endblock %}
 </head>
@@ -195,6 +196,30 @@
   <!-- ═══ CONTEÚDO PRINCIPAL ═══ -->
   <div class="main-wrapper">
 
+    <!-- Mobile Topbar (somente mobile) -->
+    <header class="mobile-topbar">
+      <div class="mobile-topbar-left">
+        <button type="button" class="mobile-icon-btn" aria-label="Abrir menu" onclick="toggleSidebar()">
+          <span class="material-symbols-outlined">menu</span>
+        </button>
+        <a href="/dashboard" class="mobile-topbar-brand" aria-label="Prisma">
+          <span class="mobile-topbar-logo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3L4 9L12 15L20 9L12 3Z" fill="currentColor" fill-opacity="0.9"></path>
+              <path d="M4 14L12 20L20 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </span>
+          <span>Prisma</span>
+        </a>
+      </div>
+      <div class="mobile-topbar-right">
+        <a href="/notificacoes" class="mobile-icon-btn muted" aria-label="Atividades">
+          <span class="material-symbols-outlined">notifications</span>
+        </a>
+        <div class="mobile-avatar" aria-label="Usuário">{{ (sessao.login[:2] if sessao and sessao.login else 'PR')|upper }}</div>
+      </div>
+    </header>
+
     <!-- Topbar -->
     <!-- <header class="topbar">
       <div class="flex items-center gap-3">
@@ -224,6 +249,31 @@
 
   </div><!-- /main-wrapper -->
 </div><!-- /layout -->
+
+<!-- Bottom nav mobile -->
+<nav class="mobile-bottom-nav" aria-label="Navegação inferior">
+  <a href="/dashboard" class="{% if request.url.path == '/dashboard' %}active{% endif %}">
+    <span class="material-symbols-outlined">dashboard</span>
+    <span>Início</span>
+  </a>
+  <a href="/extrato" class="{% if request.url.path == '/extrato' %}active{% endif %}">
+    <span class="material-symbols-outlined">receipt_long</span>
+    <span>Extrato</span>
+  </a>
+  <div class="mnav-add-wrap">
+    <button type="button" class="mnav-add" aria-label="Novo lançamento" onclick="window.location.href='/lancamentos/nova-despesa'">
+      <span class="material-symbols-outlined">add</span>
+    </button>
+  </div>
+  <a href="/faturas" class="{% if '/faturas' in request.url.path %}active{% endif %}">
+    <span class="material-symbols-outlined">credit_card</span>
+    <span>Faturas</span>
+  </a>
+  <a href="/contas" class="{% if '/contas' in request.url.path %}active{% endif %}">
+    <span class="material-symbols-outlined">account_balance</span>
+    <span>Contas</span>
+  </a>
+</nav>
 
 <!-- Toast container -->
 <div class="toast-container" id="toastContainer"></div>
