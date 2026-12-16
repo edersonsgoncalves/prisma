@@ -3,6 +3,17 @@
 @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block');
 
 @media (max-width: 768px) {
+  html, body { overflow-x: hidden; width: 100%; }
+  .layout, .main-wrapper, .page-content { max-width: 100%; overflow-x: hidden; }
+  .page-content > * { max-width: 100%; min-width: 0; }
+  .card, .m-hero, .m-compact, .sidebar-block, .fatura-main, .fatura-sidebar { max-width: 100%; min-width: 0; box-sizing: border-box; }
+  .flex, [class*="grid"] { min-width: 0; }
+  .flex > *, [class*="grid"] > * { min-width: 0; }
+  .m-balance { font-size: clamp(24px, 8vw, 34px); overflow-wrap: anywhere; }
+  .m-compact .big { font-size: clamp(18px, 5.5vw, 20px); overflow-wrap: anywhere; }
+  .m-page-head { flex-wrap: wrap; }
+  .m-month { max-width: 100%; }
+
   :root {
     --m-bg: #13121B;
     --m-surface: #13121B;
@@ -91,7 +102,8 @@
   .page-subtitle, .text-muted { color: var(--m-on-surface-variant) !important; }
 
   /* Tables -> more mobile friendly */
-  .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; width: 100%; display: block; }
+  .card.p-0.overflow-hidden { overflow-x: auto; max-width: 100%; }
   table { font-size: 13px; }
   th { color: var(--m-on-surface-variant) !important; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
   td { color: var(--m-on-surface); border-color: var(--m-outline-variant) !important; }
@@ -158,6 +170,22 @@
 
   /* OFX import */
   .upload-area, .dropzone { border-color: var(--m-outline-variant) !important; background: var(--m-surface-container) !important; }
+  .ofx-stepper { max-width: 100%; overflow-x: auto; }
+  .ofx-sec, #sec-revisar, #sec-resultado, #sec-upload { max-width: 100%; overflow-x: hidden; }
+  .ofx-confirm-scroll { max-width: 100%; overflow-x: auto; }
+  .ofx-confirm-scroll table { min-width: 520px; }
+  /* classificação/revisão: tabelas e toolbars */
+  #sec-revisar .card, #sec-resultado .card { overflow-x: auto; }
+  #sec-revisar table, #sec-resultado table { min-width: 620px; }
+  #sec-revisar .flex, #sec-resultado .flex { flex-wrap: wrap; }
+
+  /* Fatura detalhe */
+  .fatura-layout { grid-template-columns: 1fr !important; }
+  .fatura-main, .fatura-sidebar { width: 100%; max-width: 100%; }
+  .summary-table td { word-break: break-word; }
+
+  /* Dashboard chart container */
+  .chart-container, canvas { max-width: 100% !important; }
 
   /* Hide desktop-only helpers */
   .hide-mobile { display: none !important; }
@@ -232,5 +260,13 @@
   .ofx-stepper { gap: 4px; }
   .drop-zone { padding: 28px 16px !important; }
   #sec-conta .card form > div[style*="grid-template-columns"] { grid-template-columns: 1fr !important; }
+  #sec-conta .card form .flex { flex-wrap: wrap; }
+  #sec-conta .card form .form-control { min-width: 0; width: 100%; }
   .toolbar, .ofx-toolbar { flex-wrap: wrap; gap: 8px; }
+  #sec-revisar .flex.items-center.justify-between { flex-direction: column; align-items: flex-start !important; }
+  .cg { grid-template-columns: 72px 1fr 1fr !important; gap: 6px 8px !important; font-size: 11px !important; }
+  .cg-v, .cg-l { overflow-wrap: anywhere; }
+
+  /* geral */
+  td, th { overflow-wrap: anywhere; }
 }
