@@ -168,38 +168,28 @@
 
       <!-- Saldos por Conta -->
       <div class="dash-item" data-id="balances">
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Saldos por Conta</h2>
-            <a href="/contas" class="btn btn-ghost btn-xs">Ver Todas</a>
+        <div class="card" style="padding:24px;">
+          <div class="flex items-center justify-between gap-4" style="margin-bottom:18px; flex-wrap:wrap;">
+            <div>
+              <h2 class="card-title" style="margin:0 0 4px 0;">Saldos por Conta</h2>
+              <p style="margin:0; font-size:13px; color:var(--text-secondary);">Principais contas movimentadas</p>
+            </div>
+            <a href="/contas" class="btn btn-ghost btn-sm" style="background:#2A2933; border:1px solid var(--border); color:var(--text-primary);">Ver Todas</a>
           </div>
-          <div class="table-wrapper">
-            <table>
-              <thead>
-                <tr>
-                  <th>Conta</th>
-                  <th class="text-right">Saldo Atual</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for conta in contas %}
-                  {% if conta.tipo_conta in (1,2) %}
-                    <tr>
-                      <td>
-                        <div class="flex items-center gap-2">
-                          <div style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent);"></div>
-                          <a href="/extrato?c={{ conta.conta_id }}">{{ conta.nome_conta }}</a>
-                        </div>
-                      </td>
-                      <td class="text-right font-bold {{ cor_valor(saldos[conta.conta_id]) }}">
-                        {{ formata_moeda(saldos[conta.conta_id]) }}
-                      </td>
-                    </tr>
-                  {% endif %}
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
+          <ul style="list-style:none; margin:0; padding:0; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--bg-hover);">
+            {% for conta in contas %}
+              {% if conta.tipo_conta in (1,2) %}
+                {% set saldo = saldos[conta.conta_id] %}
+                <li style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border);">
+                  <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                    <span style="width:10px; height:10px; border-radius:999px; background: {{ 'var(--success)' if saldo > 0 else ('var(--warning)' if saldo < 0 else 'var(--text-muted)') }}; flex-shrink:0;"></span>
+                    <a href="/extrato?c={{ conta.conta_id }}" style="font-size:14px; color:var(--text-primary); text-decoration:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ conta.nome_conta }}</a>
+                  </div>
+                  <span style="font-size:15px; font-weight:600; color:{{ 'var(--text-primary)' if saldo != 0 else 'var(--text-secondary)' }}; font-variant-numeric:tabular-nums; font-family:'Mulish',sans-serif;">{{ formata_moeda(saldo) }}</span>
+                </li>
+              {% endif %}
+            {% endfor %}
+          </ul>
         </div>
       </div>
     </div>
