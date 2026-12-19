@@ -203,10 +203,13 @@ textarea {
 }
 
 .nav-icon {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
+  font-size: 20px;
+  line-height: 1;
 }
+span.nav-icon.material-symbols-outlined { width: 20px; height: 20px; font-size: 20px; }
 
 .sidebar-footer {
   padding: 16px;
