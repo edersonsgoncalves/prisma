@@ -374,6 +374,8 @@ span.nav-icon.material-symbols-outlined { width: 20px; height: 20px; font-size: 
   display: none;
 }
 
+@media (max-width: 768px) { .hide-on-mobile { display: none !important; } }
+
 /* ─── Page Content ──────────────────────────────────── */
 .page-content {
   padding: 32px;

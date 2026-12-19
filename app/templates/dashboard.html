@@ -155,7 +155,7 @@
                 </span>
               </div>
             </div>
-            <div class="flex items-center gap-2" style="background:var(--bg-hover); border:1px solid var(--border); border-radius:8px; padding:4px 8px;">
+            <div class="flex items-center gap-2 hide-on-mobile" style="background:var(--bg-hover); border:1px solid var(--border); border-radius:8px; padding:4px 8px;">
               <button class="btn-icon btn-xs" onclick="changeChartPeriod(-1)" aria-label="Mês anterior" style="border:none;background:transparent;width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:18px;">chevron_left</span></button>
               <span id="chartPeriodLabel" class="chart-period-label" style="font-size: 12px; font-weight: 600; color: var(--text-primary); min-width:120px; text-align:center;">{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
               <button class="btn-icon btn-xs" onclick="changeChartPeriod(1)" aria-label="Próximo mês" style="border:none;background:transparent;width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:18px;">chevron_right</span></button>
