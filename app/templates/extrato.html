@@ -313,20 +313,24 @@
 <!-- Resumo do Extrato -->
 <div class="stats-grid" style="grid-template-columns: repeat(4, 1fr);">
   <div class="stat-card">
+    <div class="stat-icon"><span class="material-symbols-outlined">history</span></div>
     <div class="stat-label">Saldo Anterior</div>
     <div class="stat-value {{ cor_valor(saldo_anterior) }}">{{ formata_moeda(saldo_anterior) }}</div>
   </div>
   <div class="stat-card">
+    <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--success);">swap_vert</span></div>
     <div class="stat-label">Movimentação no Mês</div>
     {% set mov_mes = operacoes | selectattr('operacoes_efetivado', 'equalto', 1) | sum(attribute='operacoes_valor') %}
     <div class="stat-value {{ cor_valor(mov_mes) }}">{{ formata_moeda(mov_mes) }}</div>
   </div>
   <div class="stat-card">
+    <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--warning);">schedule</span></div>
     <div class="stat-label">Lançamentos Pendentes</div>
     {% set mov_mes_pend = operacoes | selectattr('operacoes_efetivado', 'equalto', 0) | sum(attribute='operacoes_valor') %}
     <div class="stat-value muted">{{ formata_moeda(mov_mes_pend) }}</div>
   </div>
   <div class="stat-card">
+    <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--accent);">account_balance_wallet</span></div>
     <div class="stat-label">Saldo Atual</div>
     <div class="stat-value {{ cor_valor(saldo_anterior + mov_mes) }}">{{ formata_moeda(saldo_anterior + mov_mes) }}</div>
     {% if mov_mes_pend != 0 %}<div class="text-muted">Saldo Previsto: {{ formata_moeda(saldo_anterior + mov_mes + mov_mes_pend) }}</div>{% endif %}

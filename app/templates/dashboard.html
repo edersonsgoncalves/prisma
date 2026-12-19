@@ -94,35 +94,35 @@
     <div class="stats-grid">
       <!-- Saldo Total -->
       <div class="stat-card">
-        <div class="stat-icon">🏦</div>
+        <div class="stat-icon"><span class="material-symbols-outlined">account_balance</span></div>
         <div class="stat-label">Saldo em Contas</div>
         <div class="stat-value">{{ formata_moeda(total_saldos) }}</div>
         <div class="stat-sub">{{ contas | length }} contas ativas</div>
       </div>
       <!-- Receitas -->
       <div class="stat-card success">
-        <div class="stat-icon">📈</div>
+        <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--success);">trending_up</span></div>
         <div class="stat-label">Receitas (Efetivadas)</div>
         <div class="stat-value text-success">{{ formata_moeda(receitas) }}</div>
         <div class="stat-sub">Entradas confirmadas no mês</div>
       </div>
       <!-- Despesas Previstas -->
       <div class="stat-card warning">
-        <div class="stat-icon">📅</div>
+        <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--warning);">calendar_month</span></div>
         <div class="stat-label">Despesas Previstas</div>
         <div class="stat-value text-warning">{{ formata_moeda(despesas_totais) }}</div>
         <div class="stat-sub">Total planejado para o mês</div>
       </div>
       <!-- Saldo do Mês -->
       <div class="stat-card">
-        <div class="stat-icon">⏳</div>
+        <div class="stat-icon"><span class="material-symbols-outlined">monitoring</span></div>
         <div class="stat-label">Resultado do Mês</div>
         <div class="stat-value text-{{ 'success' if receitas - despesas_totais > 0 else 'danger' }}">{{ formata_moeda(receitas + despesas_totais) }}</div>
         <div class="stat-sub">Receitas - Despesas</div>
       </div>
       <!-- Despesas Pendentes -->
       <div class="stat-card danger">
-        <div class="stat-icon">⏳</div>
+        <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--warning);">schedule</span></div>
         <div class="stat-label">A Pagar (Pendentes)</div>
         <div class="stat-value text-danger">{{ formata_moeda(despesas_pendentes) }}</div>
         <div class="stat-sub">O que ainda falta pagar</div>
@@ -275,23 +275,28 @@
       data: {
         labels: labels,
         datasets: [
-          { label: 'Efetivado', data: dataEfetivado, backgroundColor: '#10b981', borderRadius: 4 },
-          { label: 'Pendente', data: dataRestante, backgroundColor: 'rgba(255, 255, 255, 0.1)', borderRadius: 4 }
+          { label: 'Efetivado', data: dataEfetivado, backgroundColor: '#10B981', borderRadius: 4, barPercentage: 0.7, categoryPercentage: 0.75 },
+          { label: 'Pendente', data: dataRestante, backgroundColor: '#F59E0B', borderRadius: 4, barPercentage: 0.7, categoryPercentage: 0.75 }
         ]
       },
       options: {
         indexAxis: 'y', responsive: true, maintainAspectRatio: false,
         plugins: {
-          legend: { display: true, position: 'bottom', labels: { color: '#94a3b8', boxWidth: 12, font: { size: 10 } } },
+          legend: { display: true, position: 'bottom', labels: { color: '#C7C4D8', boxWidth: 10, usePointStyle: true, pointStyle: 'circle', font: { size: 11, family: 'Instrument Sans' } } },
           tooltip: {
+            backgroundColor: '#1F1F28',
+            borderColor: '#464555',
+            borderWidth: 1,
+            titleColor: '#E4E1EE',
+            bodyColor: '#C7C4D8',
             callbacks: {
               label: (ctx) => ctx.dataset.label + ': ' + new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(ctx.parsed.x)
             }
           }
         },
         scales: {
-          x: { stacked: true, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8', font: { size: 10 } } },
-          y: { stacked: true, grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 11 } } }
+          x: { stacked: true, grid: { color: 'rgba(70, 69, 85, 0.5)' }, ticks: { color: '#C7C4D8', font: { size: 10 } } },
+          y: { stacked: true, grid: { display: false }, ticks: { color: '#E4E1EE', font: { size: 12 } } }
         }
       }
     });
