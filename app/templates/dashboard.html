@@ -13,8 +13,9 @@
     </div>
     <div class="m-month" aria-label="Período">
       <button type="button" class="mobile-icon-btn" aria-label="Mês anterior" onclick="changeChartPeriod(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
-      <span>{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
+      <span class="chart-period-label">{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
       <button type="button" class="mobile-icon-btn" aria-label="Próximo mês" onclick="changeChartPeriod(1)"><span class="material-symbols-outlined">chevron_right</span></button>
+      <button type="button" class="mobile-icon-btn" aria-label="Mês atual" title="Mês atual" onclick="goToCurrentChartMonth()"><span class="material-symbols-outlined">today</span></button>
     </div>
   </section>
 
