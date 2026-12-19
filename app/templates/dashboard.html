@@ -13,8 +13,9 @@
     </div>
     <div class="m-month" aria-label="Período">
       <button type="button" class="mobile-icon-btn" aria-label="Mês anterior" onclick="changeChartPeriod(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
-      <span>{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
+      <span class="chart-period-label">{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
       <button type="button" class="mobile-icon-btn" aria-label="Próximo mês" onclick="changeChartPeriod(1)"><span class="material-symbols-outlined">chevron_right</span></button>
+      <button type="button" class="mobile-icon-btn" aria-label="Mês atual" title="Mês atual" onclick="goToCurrentChartMonth()"><span class="material-symbols-outlined">today</span></button>
     </div>
   </section>
 
@@ -63,14 +64,28 @@
 
 <!-- Desktop -->
 <div class="desktop-only">
-<div class="page-header flex justify-between items-center">
+<div class="page-header flex justify-between items-center" style="align-items:flex-start; gap:16px; flex-wrap:wrap;">
   <div>
-    <h1>Visão Geral</h1>
-    <p>Bem-vindo, {{ sessao.login | capitalize }}!! Veja o resumo da sua saúde financeira.</p>
+    <h1 style="margin:0;">Visão Geral</h1>
+    <p style="margin:6px 0 0;">Olá, {{ sessao.login | capitalize }}! Aqui está o resumo das suas finanças.</p>
   </div>
-  <div class="flex gap-2">
+  <div class="flex items-center gap-3" style="flex-wrap:wrap;">
+    <div class="flex items-center gap-2" style="background:var(--bg-hover); border:1px solid var(--border); border-radius:8px; padding:6px 10px;">
+      <button class="btn-icon btn-xs" onclick="changeChartPeriod(-1)" aria-label="Mês anterior" style="border:none;background:transparent;width:28px;height:28px;">
+        <span class="material-symbols-outlined" style="font-size:18px;">chevron_left</span>
+      </button>
+      <span class="chart-period-label" style="font-size:13px; font-weight:600; color:var(--text-primary); min-width:130px; text-align:center;">{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
+      <button class="btn-icon btn-xs" onclick="changeChartPeriod(1)" aria-label="Próximo mês" style="border:none;background:transparent;width:28px;height:28px;">
+        <span class="material-symbols-outlined" style="font-size:18px;">chevron_right</span>
+      </button>
+      <button class="btn-icon btn-xs" onclick="goToCurrentChartMonth()" aria-label="Mês atual" title="Mês atual" style="border:none;background:transparent;width:28px;height:28px;">
+        <span class="material-symbols-outlined" style="font-size:18px;">today</span>
+      </button>
+    </div>
     <button id="btnResetLayout" class="btn btn-ghost btn-xs" style="display:none;" onclick="resetLayout()">Reiniciar Layout</button>
-    <button id="btnEditLayout" class="btn btn-ghost btn-sm" onclick="toggleEditLayout()">✏️ Editar Layout</button>
+    <button id="btnEditLayout" class="btn btn-ghost btn-sm" onclick="toggleEditLayout()">
+      <span class="material-symbols-outlined" style="font-size:16px;">edit</span> Editar Layout
+    </button>
   </div>
 </div>
 </div>
@@ -83,35 +98,35 @@
     <div class="stats-grid">
       <!-- Saldo Total -->
       <div class="stat-card">
-        <div class="stat-icon">🏦</div>
+        <div class="stat-icon"><span class="material-symbols-outlined">account_balance</span></div>
         <div class="stat-label">Saldo em Contas</div>
         <div class="stat-value">{{ formata_moeda(total_saldos) }}</div>
         <div class="stat-sub">{{ contas | length }} contas ativas</div>
       </div>
       <!-- Receitas -->
       <div class="stat-card success">
-        <div class="stat-icon">📈</div>
+        <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--success);">trending_up</span></div>
         <div class="stat-label">Receitas (Efetivadas)</div>
         <div class="stat-value text-success">{{ formata_moeda(receitas) }}</div>
         <div class="stat-sub">Entradas confirmadas no mês</div>
       </div>
       <!-- Despesas Previstas -->
       <div class="stat-card warning">
-        <div class="stat-icon">📅</div>
+        <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--warning);">calendar_month</span></div>
         <div class="stat-label">Despesas Previstas</div>
         <div class="stat-value text-warning">{{ formata_moeda(despesas_totais) }}</div>
         <div class="stat-sub">Total planejado para o mês</div>
       </div>
       <!-- Saldo do Mês -->
       <div class="stat-card">
-        <div class="stat-icon">⏳</div>
+        <div class="stat-icon"><span class="material-symbols-outlined">monitoring</span></div>
         <div class="stat-label">Resultado do Mês</div>
         <div class="stat-value text-{{ 'success' if receitas - despesas_totais > 0 else 'danger' }}">{{ formata_moeda(receitas + despesas_totais) }}</div>
         <div class="stat-sub">Receitas - Despesas</div>
       </div>
       <!-- Despesas Pendentes -->
       <div class="stat-card danger">
-        <div class="stat-icon">⏳</div>
+        <div class="stat-icon"><span class="material-symbols-outlined" style="color:var(--warning);">schedule</span></div>
         <div class="stat-label">A Pagar (Pendentes)</div>
         <div class="stat-value text-danger">{{ formata_moeda(despesas_pendentes) }}</div>
         <div class="stat-sub">O que ainda falta pagar</div>
@@ -126,17 +141,30 @@
       <!-- Gastos por Categoria (Gráfico) -->
       <div class="dash-item" data-id="chart">
         <div class="card" style="height: 100%;">
-          <div class="card-header">
-            <h2 class="card-title">Gastos por Categoria</h2>
-            <div class="flex items-center gap-2">
-              <button class="btn-icon btn-xs" onclick="changeChartPeriod(-1)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
-              <span id="chartPeriodLabel" style="font-size: 11px; font-weight: 600; color: var(--text-secondary);">{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
-              <button class="btn-icon btn-xs" onclick="changeChartPeriod(1)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+          <div class="card-header" style="align-items:flex-start; gap:16px; flex-wrap:wrap;">
+            <div>
+              <h2 class="card-title" style="margin-bottom:8px;">Gastos por Categoria</h2>
+              <div class="flex items-center gap-4" style="gap:16px;">
+                <span class="inline-flex items-center gap-2" style="display:inline-flex;align-items:center;gap:6px;">
+                  <span style="width:10px;height:10px;border-radius:999px;background:#10B981;display:inline-block;"></span>
+                  <span style="font-size:12px;color:var(--text-secondary);">Efetivado</span>
+                </span>
+                <span class="inline-flex items-center gap-2" style="display:inline-flex;align-items:center;gap:6px;">
+                  <span style="width:10px;height:10px;border-radius:999px;background:#F59E0B;display:inline-block;"></span>
+                  <span style="font-size:12px;color:var(--text-secondary);">Pendente</span>
+                </span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 hide-on-mobile" style="background:var(--bg-hover); border:1px solid var(--border); border-radius:8px; padding:4px 8px;">
+              <button class="btn-icon btn-xs" onclick="changeChartPeriod(-1)" aria-label="Mês anterior" style="border:none;background:transparent;width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:18px;">chevron_left</span></button>
+              <span id="chartPeriodLabel" class="chart-period-label" style="font-size: 12px; font-weight: 600; color: var(--text-primary); min-width:120px; text-align:center;">{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
+              <button class="btn-icon btn-xs" onclick="changeChartPeriod(1)" aria-label="Próximo mês" style="border:none;background:transparent;width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:18px;">chevron_right</span></button>
+              <button class="btn-icon btn-xs" onclick="goToCurrentChartMonth()" aria-label="Mês atual" title="Mês atual" style="border:none;background:transparent;width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:18px;">today</span></button>
             </div>
           </div>
-          <div style="height: 300px; position: relative; padding: 10px;">
-            <canvas id="categoryChart"></canvas>
-            <div id="chartLoader" class="flex items-center justify-center" style="display:none; position: absolute; inset: 0; background: rgba(0,0,0,0.3); border-radius: 8px;">
+          <div style="position: relative; padding: 4px 0;">
+            <div id="categoryBars" class="flex flex-col" style="display:flex; flex-direction:column; gap:18px;"></div>
+            <div id="chartLoader" class="flex items-center justify-center" style="display:none; position: absolute; inset: 0; background: rgba(19,18,27,0.45); border-radius: 8px;">
                <div class="badge badge-accent">Carregando...</div>
             </div>
           </div>
@@ -145,38 +173,28 @@
 
       <!-- Saldos por Conta -->
       <div class="dash-item" data-id="balances">
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Saldos por Conta</h2>
-            <a href="/contas" class="btn btn-ghost btn-xs">Ver Todas</a>
+        <div class="card" style="padding:24px;">
+          <div class="flex items-center justify-between gap-4" style="margin-bottom:18px; flex-wrap:wrap;">
+            <div>
+              <h2 class="card-title" style="margin:0 0 4px 0;">Saldos por Conta</h2>
+              <p style="margin:0; font-size:13px; color:var(--text-secondary);">Principais contas movimentadas</p>
+            </div>
+            <a href="/contas" class="btn btn-ghost btn-sm" style="background:#2A2933; border:1px solid var(--border); color:var(--text-primary);">Ver Todas</a>
           </div>
-          <div class="table-wrapper">
-            <table>
-              <thead>
-                <tr>
-                  <th>Conta</th>
-                  <th class="text-right">Saldo Atual</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for conta in contas %}
-                  {% if conta.tipo_conta in (1,2) %}
-                    <tr>
-                      <td>
-                        <div class="flex items-center gap-2">
-                          <div style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent);"></div>
-                          <a href="/extrato?c={{ conta.conta_id }}">{{ conta.nome_conta }}</a>
-                        </div>
-                      </td>
-                      <td class="text-right font-bold {{ cor_valor(saldos[conta.conta_id]) }}">
-                        {{ formata_moeda(saldos[conta.conta_id]) }}
-                      </td>
-                    </tr>
-                  {% endif %}
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
+          <ul style="list-style:none; margin:0; padding:0; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--bg-hover);">
+            {% for conta in contas %}
+              {% if conta.tipo_conta in (1,2) %}
+                {% set saldo = saldos[conta.conta_id] %}
+                <li style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border);">
+                  <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                    <span style="width:10px; height:10px; border-radius:999px; background: {{ 'var(--success)' if saldo > 0 else ('var(--warning)' if saldo < 0 else 'var(--text-muted)') }}; flex-shrink:0;"></span>
+                    <a href="/extrato?c={{ conta.conta_id }}" style="font-size:14px; color:var(--text-primary); text-decoration:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ conta.nome_conta }}</a>
+                  </div>
+                  <span style="font-size:15px; font-weight:600; color:{{ 'var(--text-primary)' if saldo != 0 else 'var(--text-secondary)' }}; font-variant-numeric:tabular-nums; font-family:'Mulish',sans-serif;">{{ formata_moeda(saldo) }}</span>
+                </li>
+              {% endif %}
+            {% endfor %}
+          </ul>
         </div>
       </div>
     </div>
@@ -241,55 +259,70 @@
 <!-- SortableJS -->
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 <!-- Chart.js -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
 <script>
-  // ── CONFIGURAÇÃO DO GRÁFICO ────────────────────────
-  let currentMonth = {{ mes_atual }}; 
-  let currentYear = {{ ano_atual }}; 
-  const ctx = document.getElementById('categoryChart').getContext('2d');
-  let categoryChart;
-
+  // ── GRÁFICO (barras estilo Stitch) ─────────────────
+  let currentMonth = {{ mes_atual }};
+  let currentYear = {{ ano_atual }};
+  const baseMonth = {{ mes_atual }};
+  const baseYear = {{ ano_atual }};
   const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
+  function brl(v) {
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v || 0));
+  }
+
   function initChart(data) {
-    const labels = data.map(item => item.nome);
-    const dataEfetivado = data.map(item => item.efetivado);
-    const dataRestante = data.map(item => Math.max(0, item.total - item.efetivado));
-
-    if (categoryChart) categoryChart.destroy();
-
-    categoryChart = new Chart(ctx, {
-      type: 'bar',
-      data: {
-        labels: labels,
-        datasets: [
-          { label: 'Efetivado', data: dataEfetivado, backgroundColor: '#10b981', borderRadius: 4 },
-          { label: 'Pendente', data: dataRestante, backgroundColor: 'rgba(255, 255, 255, 0.1)', borderRadius: 4 }
-        ]
-      },
-      options: {
-        indexAxis: 'y', responsive: true, maintainAspectRatio: false,
-        plugins: {
-          legend: { display: true, position: 'bottom', labels: { color: '#94a3b8', boxWidth: 12, font: { size: 10 } } },
-          tooltip: {
-            callbacks: {
-              label: (ctx) => ctx.dataset.label + ': ' + new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(ctx.parsed.x)
-            }
-          }
-        },
-        scales: {
-          x: { stacked: true, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8', font: { size: 10 } } },
-          y: { stacked: true, grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 11 } } }
-        }
-      }
+    const container = document.getElementById('categoryBars');
+    if (!container) return;
+    const items = (data || []).map(item => {
+      const efet = Number(item.efetivado || 0);
+      const total = Number(item.total || 0);
+      const pend = Math.max(0, total - efet);
+      return { nome: item.nome || 'Sem categoria', efet, pend, total: Math.max(total, efet + pend) };
     });
+    const max = Math.max(...items.map(i => i.total), 1);
+    const sum = items.reduce((a, i) => a + i.total, 0) || 1;
+
+    if (!items.length) {
+      container.innerHTML = '<div class="text-muted" style="font-size:13px;">Sem dados no período.</div>';
+      return;
+    }
+
+    container.innerHTML = items.map(item => {
+      const pctTotal = ((item.total / sum) * 100);
+      const efetPct = item.total > 0 ? (item.efet / item.total) * 100 : 0;
+      const pendPct = item.total > 0 ? (item.pend / item.total) * 100 : 0;
+      const efetShare = item.total > 0 ? Math.round((item.efet / item.total) * 100) : 0;
+      const pendShare = item.total > 0 ? Math.round((item.pend / item.total) * 100) : 0;
+      const barWidth = (item.total / max) * 100;
+      const efetW = (efetPct / 100) * barWidth;
+      const pendW = (pendPct / 100) * barWidth;
+      return `
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <span style="font-size:14px; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.nome}</span>
+            <span style="font-size:11px; color:var(--text-secondary); background:var(--bg-hover); padding:2px 6px; border-radius:4px; font-variant-numeric:tabular-nums;">${pctTotal.toFixed(1).replace('.', ',')}%</span>
+          </div>
+          <span style="font-size:14px; font-weight:600; color:var(--text-primary); font-variant-numeric:tabular-nums; font-family:'Mulish',sans-serif;">${brl(item.total)}</span>
+        </div>
+        <div style="width:100%; height:10px; border-radius:4px; background:#2A2933; overflow:hidden; display:flex;">
+          <div style="height:100%; background:#10B981; width:${efetW}%;"></div>
+          <div style="height:100%; background:#F59E0B; width:${pendW}%; ${pendW>0 && efetW>0 ? 'border-left:1px solid #1B1B24;' : ''}"></div>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+          <span style="font-size:12px; color:${item.efet>0?'#10B981':'#C7C4D8'}; font-variant-numeric:tabular-nums;">Efetivado: ${brl(item.efet)}${item.total>0 ? ` (${efetShare}%)` : ''}</span>
+          <span style="font-size:12px; color:${item.pend>0?'#F59E0B':'#C7C4D8'}; font-variant-numeric:tabular-nums;">Pendente: ${brl(item.pend)}${item.total>0 ? ` (${pendShare}%)` : ''}</span>
+        </div>
+      </div>`;
+    }).join('');
   }
 
   async function updateChartData() {
-    document.getElementById('chartLoader').style.display = 'flex';
-    document.getElementById('chartPeriodLabel').innerText = `${monthNames[currentMonth-1]} ${currentYear}`;
-    
+    const loader = document.getElementById('chartLoader');
+    if (loader) loader.style.display = 'flex';
+    const labelText = `${monthNames[currentMonth-1]} ${currentYear}`;
+    document.querySelectorAll('.chart-period-label, #chartPeriodLabel').forEach(el => { el.innerText = labelText; });
     try {
       const resp = await fetch(`/dashboard/chart-data?m=${currentMonth}&y=${currentYear}`);
       const data = await resp.json();
@@ -297,7 +330,7 @@
     } catch (e) {
       console.error("Erro ao carregar gráfico:", e);
     } finally {
-      document.getElementById('chartLoader').style.display = 'none';
+      if (loader) loader.style.display = 'none';
     }
   }
 
@@ -305,6 +338,12 @@
     currentMonth += delta;
     if (currentMonth > 12) { currentMonth = 1; currentYear++; }
     if (currentMonth < 1) { currentMonth = 12; currentYear--; }
+    updateChartData();
+  }
+
+  function goToCurrentChartMonth() {
+    currentMonth = baseMonth;
+    currentYear = baseYear;
     updateChartData();
   }
 
