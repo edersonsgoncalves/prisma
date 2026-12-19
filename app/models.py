@@ -18,6 +18,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    JSON,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -246,6 +247,12 @@ class Operacao(Base):
         SmallInteger, nullable=False, default=0, server_default="0"
     )
 
+    # API de agentes (aditivo)
+    operacoes_source: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    operacoes_agent_key_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    operacoes_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    operacoes_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
     # Relacionamentos
     conta: Mapped[Optional[ContaBancaria]] = relationship(back_populates="operacoes")
     tipo: Mapped[Optional[TipoOperacao]] = relationship(back_populates="operacoes")
@@ -426,3 +433,53 @@ class PendingTransaction(Base):
     owner: Mapped["Usuario"] = relationship("Usuario")
     device: Mapped["IngestDevice"] = relationship(back_populates="pending_transactions")
     confirmed_transaction: Mapped[Optional["Operacao"]] = relationship("Operacao")
+
+
+# ──────────────────────────────────────────────
+# API DE AGENTES (Muse) - chaves, idempotência e auditoria
+# ──────────────────────────────────────────────
+class AgentApiKey(Base):
+    __tablename__ = "agent_api_keys"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(Integer, ForeignKey("usuarios.usuario_id"), nullable=False)
+    nome: Mapped[str] = mapped_column(String(100), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    key_prefix: Mapped[str] = mapped_column(String(12), nullable=False)
+    scopes_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    usuario: Mapped["Usuario"] = relationship("Usuario")
+
+
+class AgentApiIdempotency(Base):
+    __tablename__ = "agent_api_idempotency"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    key_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("agent_api_keys.id"), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    endpoint: Mapped[str] = mapped_column(String(120), nullable=False)
+    record_type: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    record_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_status: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    response_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class AgentApiAudit(Base):
+    __tablename__ = "agent_api_audit"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    key_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    endpoint: Mapped[str] = mapped_column(String(120), nullable=False)
+    method: Mapped[str] = mapped_column(String(10), nullable=False)
+    record_type: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    record_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    status_code: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    before_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    after_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)

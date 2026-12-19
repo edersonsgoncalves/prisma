@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}API de Agentes{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>API de Agentes</h1>
+    <p>Crie e revogue chaves para o agente (Muse) acessar o Prisma via API.</p>
+  </div>
+</div>
+
+{% if created_key %}
+<div class="card" style="margin-bottom:16px; border-color: rgba(16,185,129,.4);">
+  <div class="card-header">
+    <h2 class="card-title" style="color:#10B981;">Chave criada (mostrada apenas uma vez)</h2>
+  </div>
+  <p style="margin:0 0 8px 0; color:var(--text-secondary);">Agente: <strong style="color:var(--text-primary);">{{ created_name }}</strong></p>
+  <p style="margin:0 0 8px 0; color:var(--text-secondary);">Copie agora e salve no cofre seguro do Muse. Não será possível ver novamente.</p>
+  <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+    <input id="createdKey" class="form-control" readonly value="{{ created_key }}" style="font-family:monospace;">
+    <button class="btn btn-primary" type="button" onclick="navigator.clipboard.writeText(document.getElementById('createdKey').value); this.textContent='Copiado';">Copiar</button>
+  </div>
+</div>
+{% endif %}
+
+<div class="card" style="margin-bottom:16px;">
+  <div class="card-header">
+    <h2 class="card-title">Nova chave</h2>
+  </div>
+  <form method="post" action="/configuracoes/api-agentes/criar">
+    <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
+    <div class="form-grid-2" style="align-items:end;">
+      <div class="form-group" style="margin:0;">
+        <label class="form-label">Nome do agente/dispositivo</label>
+        <input class="form-control" name="nome" placeholder="Ex.: Muse WhatsApp" required>
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label class="form-label">Escopos</label>
+        <div style="display:flex; gap:12px; flex-wrap:wrap; padding:10px 0;">
+          {% for s in all_scopes %}
+            <label style="display:inline-flex; gap:6px; align-items:center; font-size:13px; color:var(--text-secondary);">
+              <input type="checkbox" name="scopes" value="{{ s }}" checked>
+              <span>{{ s }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:12px;">
+      <button class="btn btn-primary" type="submit">Gerar chave</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Chaves existentes</h2>
+  </div>
+  <div class="table-wrapper">
+    <table>
+      <thead>
+        <tr>
+          <th>Nome</th>
+          <th>Prefixo</th>
+          <th>Escopos</th>
+          <th>Criada em</th>
+          <th>Último uso</th>
+          <th>Status</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for k in keys %}
+        <tr>
+          <td>{{ k.nome }}</td>
+          <td><code>{{ k.key_prefix }}...</code></td>
+          <td style="font-size:12px;">{{ (k.scopes_json or []) | join(', ') }}</td>
+          <td>{{ k.created_at.strftime('%d/%m/%Y %H:%M') if k.created_at else '-' }}</td>
+          <td>{{ k.last_used_at.strftime('%d/%m/%Y %H:%M') if k.last_used_at else '-' }}</td>
+          <td>
+            {% if k.revoked_at %}
+              <span class="badge badge-danger">Revogada</span>
+            {% else %}
+              <span class="badge badge-success">Ativa</span>
+            {% endif %}
+          </td>
+          <td class="text-right">
+            {% if not k.revoked_at %}
+            <form method="post" action="/configuracoes/api-agentes/{{ k.id }}/revogar" onsubmit="return confirm('Revogar esta chave?');" style="display:inline;">
+              <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
+              <button class="btn btn-danger btn-xs" type="submit">Revogar</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-muted">Nenhuma chave criada.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

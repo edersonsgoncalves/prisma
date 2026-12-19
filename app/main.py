@@ -49,6 +49,8 @@ from app.routers import (
 from app.routers import auth as auth_router
 from app.routers.ofx import router as ofx_router
 from app.routers.pdf_fatura import router as pdf_fatura_router
+from app.routers.agent_api import router as agent_api_router, _ApiError as AgentApiError
+from app.routers.configuracoes import router as configuracoes_router
 from app.investimentos.router import router as investimentos_router
 from app.routers.ingest import router as ingest_router
 from app.routers.ingest_devices import router as ingest_devices_router
@@ -71,7 +73,12 @@ app = FastAPI(
 )
 
 # CSRF protection
-app.add_middleware(CSRFMiddleware, secret=SECRET_KEY, exempt_paths={"/ingest/notifications", "/ingest/pair"})
+app.add_middleware(
+    CSRFMiddleware,
+    secret=SECRET_KEY,
+    exempt_paths={"/ingest/notifications", "/ingest/pair"},
+    exempt_prefixes=("/api/agent",),
+)
 
 # ── Arquivos estáticos ─────────────────────────────
 app.mount(
@@ -101,6 +108,12 @@ app.include_router(relatorios.router)
 app.include_router(notificacoes.router)
 app.include_router(ofx_router)
 app.include_router(pdf_fatura_router)
+app.include_router(agent_api_router)
+app.include_router(configuracoes_router)
+
+@app.exception_handler(AgentApiError)
+async def _agent_api_error_handler(request, exc):
+    return exc.response
 
 
 @app.get("/", include_in_schema=False)

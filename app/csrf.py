@@ -16,10 +16,11 @@ FORM_FIELD = "csrftoken"
 
 
 class CSRFMiddleware:
-    def __init__(self, app: ASGIApp, secret: str, exempt_paths: set[str] | None = None):
+    def __init__(self, app: ASGIApp, secret: str, exempt_paths: set[str] | None = None, exempt_prefixes: tuple[str, ...] | None = None):
         self.app = app
         self.serializer = URLSafeSerializer(secret, salt="csrf")
         self.exempt_paths = exempt_paths or set()
+        self.exempt_prefixes = tuple(exempt_prefixes or ())
 
     def _generate(self) -> str:
         return self.serializer.dumps(secrets.token_urlsafe(32))
@@ -46,7 +47,8 @@ class CSRFMiddleware:
 
         method = scope.get("method", "GET").upper()
         path = scope.get("path", "")
-        if method not in SAFE_METHODS and path not in self.exempt_paths:
+        is_exempt = path in self.exempt_paths or any(path.startswith(p) for p in self.exempt_prefixes)
+        if method not in SAFE_METHODS and not is_exempt:
             # read body to extract form token (cache so downstream can read)
             messages = []
             async def receive_wrapper():
