@@ -63,14 +63,25 @@
 
 <!-- Desktop -->
 <div class="desktop-only">
-<div class="page-header flex justify-between items-center">
+<div class="page-header flex justify-between items-center" style="align-items:flex-start; gap:16px; flex-wrap:wrap;">
   <div>
-    <h1>Visão Geral</h1>
-    <p>Bem-vindo, {{ sessao.login | capitalize }}!! Veja o resumo da sua saúde financeira.</p>
+    <h1 style="margin:0;">Visão Geral</h1>
+    <p style="margin:6px 0 0;">Olá, {{ sessao.login | capitalize }}! Aqui está o resumo das suas finanças.</p>
   </div>
-  <div class="flex gap-2">
+  <div class="flex items-center gap-3" style="flex-wrap:wrap;">
+    <div class="flex items-center gap-2" style="background:var(--bg-hover); border:1px solid var(--border); border-radius:8px; padding:6px 10px;">
+      <button class="btn-icon btn-xs" onclick="changeChartPeriod(-1)" aria-label="Mês anterior" style="border:none;background:transparent;width:28px;height:28px;">
+        <span class="material-symbols-outlined" style="font-size:18px;">chevron_left</span>
+      </button>
+      <span style="font-size:13px; font-weight:600; color:var(--text-primary); min-width:130px; text-align:center;">{{ mes_por_extenso(mes_atual, ano_atual) }}</span>
+      <button class="btn-icon btn-xs" onclick="changeChartPeriod(1)" aria-label="Próximo mês" style="border:none;background:transparent;width:28px;height:28px;">
+        <span class="material-symbols-outlined" style="font-size:18px;">chevron_right</span>
+      </button>
+    </div>
     <button id="btnResetLayout" class="btn btn-ghost btn-xs" style="display:none;" onclick="resetLayout()">Reiniciar Layout</button>
-    <button id="btnEditLayout" class="btn btn-ghost btn-sm" onclick="toggleEditLayout()">✏️ Editar Layout</button>
+    <button id="btnEditLayout" class="btn btn-ghost btn-sm" onclick="toggleEditLayout()">
+      <span class="material-symbols-outlined" style="font-size:16px;">edit</span> Editar Layout
+    </button>
   </div>
 </div>
 </div>
