@@ -13,7 +13,10 @@
   <div class="card-header" style="gap:12px; flex-wrap:wrap;">
     <div>
       <h2 class="card-title">Lançamentos sem categoria</h2>
-      <p class="text-muted" style="margin:4px 0 0 0; font-size:12px;">Total: <span id="totalSemCategoria">{{ total_sem_categoria }}</span></p>
+      <p class="text-muted" style="margin:4px 0 0 0; font-size:12px;">Total: <span id="totalSemCategoria">{{ total_sem_categoria }}</span> · <span id="totalFiltrado">{{ total_sem_categoria }}</span> exibido(s)</p>
+    </div>
+    <div style="min-width:260px; flex:1; max-width:420px;">
+      <input type="text" id="buscaLancamento" class="form-control form-control-sm" placeholder="Buscar por descrição, conta, tipo, valor..." oninput="filtrarLancamentos()">
     </div>
     <div id="bulkBar" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto;">
       <span class="text-muted" style="font-size:12px;"><span id="bulkCount">0</span> selecionado(s)</span>
@@ -182,6 +185,27 @@
     if (!el) return;
     const n = Math.max(0, (parseInt(el.textContent || '0', 10) || 0) + delta);
     el.textContent = String(n);
+    filtrarLancamentos();
+  }
+
+  function filtrarLancamentos() {
+    const q = (document.getElementById('buscaLancamento')?.value || '').trim().toLowerCase();
+    let visiveis = 0;
+    document.querySelectorAll('#tabelaSemCategoria tbody tr[data-op-id]').forEach(row => {
+      if (row.dataset.savedHidden === '1') { row.style.display = 'none'; return; }
+      const texto = row.innerText.toLowerCase();
+      const match = !q || texto.includes(q);
+      row.style.display = match ? '' : 'none';
+      if (match) visiveis++;
+      // desmarca itens ocultos pelo filtro para evitar ação em lote invisível
+      if (!match) {
+        const chk = row.querySelector('.row-check');
+        if (chk && chk.checked) chk.checked = false;
+      }
+    });
+    const el = document.getElementById('totalFiltrado');
+    if (el) el.textContent = String(visiveis);
+    syncBulkBar();
   }
 
   async function salvarCategoria(opId) {
@@ -221,6 +245,7 @@
       if (undoTimers.has(opId)) clearTimeout(undoTimers.get(opId));
       undoTimers.set(opId, setTimeout(() => {
         undoBtn.style.display = 'none';
+        row.dataset.savedHidden = '1';
         row.style.display = 'none';
         atualizarTotal(-1);
         undoTimers.delete(opId);
@@ -313,7 +338,11 @@
   }
 
   function toggleAll(master) {
-    const checks = Array.from(document.querySelectorAll('.row-check')).filter(c => c.dataset.saved !== '1');
+    const checks = Array.from(document.querySelectorAll('.row-check')).filter(c => {
+      if (c.dataset.saved === '1') return false;
+      const row = c.closest('tr');
+      return row && row.style.display !== 'none';
+    });
     if (master.checked) {
       // escolhe um tipo âncora: tipo já selecionado; senão o tipo do primeiro elegível
       const selectedTipos = getSelectedTipos();
