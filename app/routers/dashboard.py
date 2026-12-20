@@ -57,6 +57,18 @@ async def dashboard(
             
     total_saldos = sum(saldos.values())
 
+    # Contas com lançamentos pendentes (não confirmados) para indicador de conciliação
+    pendentes_query = db.query(
+        Operacao.operacoes_conta,
+        func.count(Operacao.operacoes_id).label("qtd")
+    ).filter(
+        Operacao.operacoes_conta.in_(ids_contas_validas),
+        Operacao.operacoes_validacao == 1,
+        com_saldo(Operacao.operacoes_sem_saldo),
+        func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
+    ).group_by(Operacao.operacoes_conta).all()
+    contas_pendentes = {row.operacoes_conta: int(row.qtd) for row in pendentes_query}
+
     # 3. Receitas e Despesas (Queries permanecem as mesmas, apenas garantindo consistência)
     receitas_efetivadas = db.query(func.sum(Operacao.operacoes_valor)).filter(
         extract('month', Operacao.operacoes_data_lancamento) == mes,
@@ -130,6 +142,7 @@ async def dashboard(
         "sessao": sessao,
         "contas": contas,
         "saldos": saldos,
+        "contas_pendentes": contas_pendentes,
         "total_saldos": total_saldos,
         "receitas": receitas_efetivadas,
         "despesas": despesas_efetivadas,

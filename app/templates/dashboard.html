@@ -185,9 +185,10 @@
             {% for conta in contas %}
               {% if conta.tipo_conta in (1,2) %}
                 {% set saldo = saldos[conta.conta_id] %}
+                {% set pendentes = contas_pendentes.get(conta.conta_id, 0) %}
                 <li style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border);">
                   <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                    <span style="width:10px; height:10px; border-radius:999px; background: {{ 'var(--success)' if saldo > 0 else ('var(--warning)' if saldo < 0 else 'var(--text-muted)') }}; flex-shrink:0;"></span>
+                    <span title="{{ 'Todos os lançamentos conciliados' if pendentes == 0 else (pendentes ~ ' lançamento(s) não conciliado(s)') }}" style="width:10px; height:10px; border-radius:999px; background: {{ 'var(--text-muted)' if pendentes > 0 else 'var(--success)' }}; flex-shrink:0;"></span>
                     <a href="/extrato?c={{ conta.conta_id }}" style="font-size:14px; color:var(--text-primary); text-decoration:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ conta.nome_conta }}</a>
                   </div>
                   <span style="font-size:15px; font-weight:600; color:{{ 'var(--text-primary)' if saldo != 0 else 'var(--text-secondary)' }}; font-variant-numeric:tabular-nums; font-family:'Mulish',sans-serif;">{{ formata_moeda(saldo) }}</span>
