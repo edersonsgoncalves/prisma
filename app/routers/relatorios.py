@@ -10,7 +10,7 @@ from sqlalchemy import func, extract, case, text
 from app.database import get_db
 from app.auth import require_login
 from app.saldo_helper import com_saldo
-from app.models import Operacao, Categoria
+from app.models import Operacao, Categoria, ContaBancaria
 
 router = APIRouter(prefix="/relatorios", tags=["relatorios"])
 from app.templates import templates
@@ -53,4 +53,68 @@ async def totais_categoria(
     return templates.TemplateResponse("relatorios/totais_categoria.html", {
         "request": request, "sessao": sessao,
         "totais": totais_query, "mes": m, "ano": y,
+    })
+
+
+@router.get("/pendencias", response_class=HTMLResponse)
+async def pendencias(
+    request: Request,
+    sessao=Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    """Lançamentos não confirmados (por conta) e sem categoria."""
+    # Não confirmados (efetivado = 0), agrupados por conta
+    nao_confirmados = (
+        db.query(Operacao)
+        .outerjoin(ContaBancaria, ContaBancaria.conta_id == Operacao.operacoes_conta)
+        .filter(
+            Operacao.operacoes_validacao == 1,
+            com_saldo(Operacao.operacoes_sem_saldo),
+            func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
+        )
+        .order_by(
+            ContaBancaria.nome_conta.asc(),
+            Operacao.operacoes_data_lancamento.asc(),
+            Operacao.operacoes_id.asc(),
+        )
+        .all()
+    )
+
+    por_conta = {}
+    for op in nao_confirmados:
+        conta_nome = op.conta.nome_conta if op.conta else "(Sem conta)"
+        conta_id = op.operacoes_conta or 0
+        key = (conta_id, conta_nome)
+        por_conta.setdefault(key, []).append(op)
+
+    grupos_conta = [
+        {"conta_id": k[0], "conta_nome": k[1], "itens": v}
+        for k, v in por_conta.items()
+    ]
+
+    # Sem categoria: receitas/despesas (tipo 1/3) que deveriam ter categoria
+    sem_categoria = (
+        db.query(Operacao)
+        .outerjoin(ContaBancaria, ContaBancaria.conta_id == Operacao.operacoes_conta)
+        .outerjoin(Categoria, Categoria.categorias_id == Operacao.operacoes_categoria)
+        .filter(
+            Operacao.operacoes_validacao == 1,
+            com_saldo(Operacao.operacoes_sem_saldo),
+            Operacao.operacoes_tipo.in_([1, 3]),
+            Operacao.operacoes_categoria.is_(None),
+        )
+        .order_by(
+            Operacao.operacoes_data_lancamento.desc(),
+            Operacao.operacoes_id.desc(),
+        )
+        .all()
+    )
+
+    return templates.TemplateResponse("relatorios/pendencias.html", {
+        "request": request,
+        "sessao": sessao,
+        "grupos_conta": grupos_conta,
+        "sem_categoria": sem_categoria,
+        "total_nao_confirmados": len(nao_confirmados),
+        "total_sem_categoria": len(sem_categoria),
     })
