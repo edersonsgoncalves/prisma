@@ -69,7 +69,7 @@
   <div class="card-header">
     <div>
       <h2 class="card-title">Sem categoria (deveriam ter)</h2>
-      <p class="text-muted" style="margin:4px 0 0 0; font-size:12px;">Receitas e despesas sem categoria. Total: {{ total_sem_categoria }}</p>
+      <p class="text-muted" style="margin:4px 0 0 0; font-size:12px;">Receitas, despesas e investimentos sem categoria. Total: {{ total_sem_categoria }}</p>
     </div>
   </div>
 
@@ -95,7 +95,7 @@
               </a>
             </td>
             <td>{{ op.conta.nome_conta if op.conta else '-' }}</td>
-            <td>{% if op.operacoes_tipo == 1 %}Receita{% elif op.operacoes_tipo == 3 %}Despesa{% else %}{{ op.operacoes_tipo }}{% endif %}</td>
+            <td>{% if op.operacoes_tipo == 1 %}Receita{% elif op.operacoes_tipo == 2 %}Investimento{% elif op.operacoes_tipo == 3 %}Despesa{% else %}{{ op.operacoes_tipo }}{% endif %}</td>
             <td class="text-right font-bold {{ cor_valor(op.operacoes_valor) }}">{{ formata_moeda(op.operacoes_valor) }}</td>
           </tr>
           {% endfor %}

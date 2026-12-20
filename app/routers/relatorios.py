@@ -92,7 +92,7 @@ async def pendencias(
         for k, v in por_conta.items()
     ]
 
-    # Sem categoria: receitas/despesas (tipo 1/3) que deveriam ter categoria
+    # Sem categoria: receitas/despesas/investimentos (tipo 1/2/3) que deveriam ter categoria
     sem_categoria = (
         db.query(Operacao)
         .outerjoin(ContaBancaria, ContaBancaria.conta_id == Operacao.operacoes_conta)
@@ -100,7 +100,7 @@ async def pendencias(
         .filter(
             Operacao.operacoes_validacao == 1,
             com_saldo(Operacao.operacoes_sem_saldo),
-            Operacao.operacoes_tipo.in_([1, 3]),
+            Operacao.operacoes_tipo.in_([1, 2, 3]),
             Operacao.operacoes_categoria.is_(None),
         )
         .order_by(
