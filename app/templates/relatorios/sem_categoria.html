@@ -33,7 +33,7 @@
       </thead>
       <tbody>
         {% for op in sem_categoria %}
-        <tr id="row-op-{{ op.operacoes_id }}" data-op-id="{{ op.operacoes_id }}">
+        <tr id="row-op-{{ op.operacoes_id }}" data-op-id="{{ op.operacoes_id }}" data-tipo="{{ op.operacoes_tipo }}">
           <td>{{ op.operacoes_data_lancamento.strftime('%d/%m/%Y') if op.operacoes_data_lancamento else '-' }}</td>
           <td>
             <a href="/extrato?c={{ op.operacoes_conta }}&editar={{ op.operacoes_id }}" style="color:inherit; text-decoration:none;">
@@ -49,11 +49,8 @@
           </td>
           <td class="text-right font-bold {{ cor_valor(op.operacoes_valor) }}">{{ formata_moeda(op.operacoes_valor) }}</td>
           <td>
-            <select class="form-control form-control-sm" id="cat-{{ op.operacoes_id }}" style="min-width:220px;">
+            <select class="form-control form-control-sm" id="cat-{{ op.operacoes_id }}" data-tipo="{{ op.operacoes_tipo }}" style="min-width:220px;">
               <option value="">Selecione...</option>
-              {% for c in categorias %}
-                <option value="{{ c.id }}">{{ c.nome }}</option>
-              {% endfor %}
             </select>
           </td>
           <td>
@@ -75,8 +72,36 @@
 
 <script>
   const CSRF_TOKEN = {{ csrf_token(request) | tojson }};
+  const CATEGORIAS = {{ categorias | tojson | safe }};
   const undoTimers = new Map();
   const lastSaved = new Map(); // opId -> {categoria_id, categoria_nome}
+
+  function categoriasParaTipo(tipo) {
+    return CATEGORIAS.filter(c => {
+      const classe = (c.classe === null || c.classe === undefined) ? 0 : Number(c.classe);
+      if (tipo === 1) return [0, 1].includes(classe);
+      if (tipo === 2) return [0, 2, 3].includes(classe); // investimento: geral/despesa/investimento
+      if (tipo === 3) return [0, 3].includes(classe);
+      return true;
+    });
+  }
+
+  function popularSelectsCategoria() {
+    document.querySelectorAll('select[id^="cat-"][data-tipo]').forEach(select => {
+      const tipo = parseInt(select.dataset.tipo || '0', 10);
+      const atual = select.value;
+      select.innerHTML = '<option value="">Selecione...</option>';
+      categoriasParaTipo(tipo).forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = String(c.id);
+        opt.textContent = c.nome;
+        select.appendChild(opt);
+      });
+      if (atual) select.value = atual;
+    });
+  }
+
+  popularSelectsCategoria();
 
   function setStatus(opId, msg, ok) {
     const el = document.getElementById('status-' + opId);

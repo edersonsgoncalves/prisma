@@ -122,15 +122,22 @@ async def sem_categoria_page(
         .all()
     )
 
-    # categorias para select (com nome completo pai > filho)
+    # categorias para select (com nome completo pai > filho), sem categorias pai que possuem filhas
     from sqlalchemy.orm import aliased
     Pai = aliased(Categoria)
+    parent_ids = {
+        row[0] for row in db.query(Categoria.categorias_pai_id)
+        .filter(Categoria.categorias_pai_id.isnot(None))
+        .distinct()
+        .all()
+    }
     cats = (
         db.query(
             Categoria.categorias_id.label("id"),
             Categoria.categorias_nome.label("nome"),
             Pai.categorias_nome.label("pai"),
             Categoria.categorias_pai_id.label("pai_id"),
+            Categoria.categorias_classe.label("classe"),
         )
         .outerjoin(Pai, Categoria.categorias_pai_id == Pai.categorias_id)
         .order_by(func.coalesce(Pai.categorias_nome, Categoria.categorias_nome), Categoria.categorias_pai_id.is_(None).desc(), Categoria.categorias_nome)
@@ -138,8 +145,10 @@ async def sem_categoria_page(
     )
     categorias = []
     for c in cats:
+        if c.id in parent_ids:
+            continue  # não exibir categoria pai quando houver filhas
         nome = f"{c.pai} > {c.nome}" if c.pai else c.nome
-        categorias.append({"id": c.id, "nome": nome, "pai_id": c.pai_id})
+        categorias.append({"id": c.id, "nome": nome, "classe": c.classe, "pai_id": c.pai_id})
 
     return templates.TemplateResponse("relatorios/sem_categoria.html", {
         "request": request,
@@ -163,13 +172,6 @@ async def sem_categoria_set(
         return JSONResponse(status_code=400, content={"ok": False, "error": "JSON inválido"})
 
     categoria_id = body.get("categoria_id", None)
-    if categoria_id is not None:
-        if isinstance(categoria_id, bool) or not isinstance(categoria_id, int):
-            return JSONResponse(status_code=422, content={"ok": False, "error": "categoria_id inválido"})
-        cat = db.query(Categoria).filter(Categoria.categorias_id == categoria_id).first()
-        if not cat:
-            return JSONResponse(status_code=404, content={"ok": False, "error": "Categoria não encontrada"})
-
     op = db.query(Operacao).filter(
         Operacao.operacoes_id == operacao_id,
         Operacao.operacoes_validacao == 1,
@@ -179,6 +181,22 @@ async def sem_categoria_set(
 
     if op.operacoes_tipo not in (1, 2, 3):
         return JSONResponse(status_code=422, content={"ok": False, "error": "Tipo de lançamento não permite categoria por esta tela"})
+
+    if categoria_id is not None:
+        if isinstance(categoria_id, bool) or not isinstance(categoria_id, int):
+            return JSONResponse(status_code=422, content={"ok": False, "error": "categoria_id inválido"})
+        cat = db.query(Categoria).filter(Categoria.categorias_id == categoria_id).first()
+        if not cat:
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Categoria não encontrada"})
+
+        classe = cat.categorias_classe if cat.categorias_classe is not None else 0
+        permitidas = {
+            1: {0, 1},      # receita
+            2: {0, 2, 3},   # investimento (permissivo)
+            3: {0, 3},      # despesa
+        }.get(op.operacoes_tipo, {0, 1, 2, 3})
+        if classe not in permitidas:
+            return JSONResponse(status_code=422, content={"ok": False, "error": "Categoria incompatível com o tipo do lançamento"})
 
     anterior = op.operacoes_categoria
     op.operacoes_categoria = categoria_id
