@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Lançamentos sem categoria{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Sem categoria</h1>
+    <p>Receitas, despesas e investimentos passados sem categoria. Atribua direto na lista.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Lançamentos sem categoria</h2>
+      <p class="text-muted" style="margin:4px 0 0 0; font-size:12px;">Total: <span id="totalSemCategoria">{{ total_sem_categoria }}</span></p>
+    </div>
+  </div>
+
+  {% if sem_categoria %}
+  <div class="table-wrapper">
+    <table id="tabelaSemCategoria">
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Descrição</th>
+          <th>Conta</th>
+          <th>Tipo</th>
+          <th class="text-right">Valor</th>
+          <th style="min-width:260px;">Categoria</th>
+          <th style="width:180px;">Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for op in sem_categoria %}
+        <tr id="row-op-{{ op.operacoes_id }}" data-op-id="{{ op.operacoes_id }}">
+          <td>{{ op.operacoes_data_lancamento.strftime('%d/%m/%Y') if op.operacoes_data_lancamento else '-' }}</td>
+          <td>
+            <a href="/extrato?c={{ op.operacoes_conta }}&editar={{ op.operacoes_id }}" style="color:inherit; text-decoration:none;">
+              {{ op.operacoes_descricao or '-' }}
+            </a>
+          </td>
+          <td>{{ op.conta.nome_conta if op.conta else '-' }}</td>
+          <td>
+            {% if op.operacoes_tipo == 1 %}Receita
+            {% elif op.operacoes_tipo == 2 %}Investimento
+            {% elif op.operacoes_tipo == 3 %}Despesa
+            {% else %}{{ op.operacoes_tipo }}{% endif %}
+          </td>
+          <td class="text-right font-bold {{ cor_valor(op.operacoes_valor) }}">{{ formata_moeda(op.operacoes_valor) }}</td>
+          <td>
+            <select class="form-control form-control-sm" id="cat-{{ op.operacoes_id }}" style="min-width:220px;">
+              <option value="">Selecione...</option>
+              {% for c in categorias %}
+                <option value="{{ c.id }}">{{ c.nome }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-xs" id="save-{{ op.operacoes_id }}" onclick="salvarCategoria({{ op.operacoes_id }})">Salvar</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="undo-{{ op.operacoes_id }}" onclick="desfazerCategoria({{ op.operacoes_id }})" style="display:none;">Desfazer</button>
+              <span id="status-{{ op.operacoes_id }}" style="font-size:12px; color:var(--text-secondary);"></span>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="text-muted" style="margin:0;">Nenhum lançamento sem categoria.</p>
+  {% endif %}
+</div>
+
+<script>
+  const CSRF_TOKEN = {{ csrf_token(request) | tojson }};
+  const undoTimers = new Map();
+  const lastSaved = new Map(); // opId -> {categoria_id, categoria_nome}
+
+  function setStatus(opId, msg, ok) {
+    const el = document.getElementById('status-' + opId);
+    if (!el) return;
+    el.textContent = msg || '';
+    el.style.color = ok ? '#10B981' : (ok === false ? '#F87171' : 'var(--text-secondary)');
+  }
+
+  function atualizarTotal(delta) {
+    const el = document.getElementById('totalSemCategoria');
+    if (!el) return;
+    const n = Math.max(0, (parseInt(el.textContent || '0', 10) || 0) + delta);
+    el.textContent = String(n);
+  }
+
+  async function salvarCategoria(opId) {
+    const select = document.getElementById('cat-' + opId);
+    const btn = document.getElementById('save-' + opId);
+    const undoBtn = document.getElementById('undo-' + opId);
+    const row = document.getElementById('row-op-' + opId);
+    if (!select) return;
+    const val = select.value ? parseInt(select.value, 10) : null;
+    if (!val) { setStatus(opId, 'Selecione uma categoria.', false); return; }
+
+    btn.disabled = true;
+    setStatus(opId, 'Salvando...', null);
+    try {
+      const resp = await fetch(`/relatorios/sem-categoria/${opId}/categoria`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ categoria_id: val })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setStatus(opId, data.error || 'Erro ao salvar.', false);
+        btn.disabled = false;
+        return;
+      }
+
+      lastSaved.set(opId, { categoria_id: data.categoria_id, categoria_nome: data.categoria_nome });
+      setStatus(opId, 'Salvo.', true);
+      btn.style.display = 'none';
+      select.disabled = true;
+      undoBtn.style.display = 'inline-flex';
+      row.style.opacity = '0.65';
+
+      // auto-hide row after 30s (keeps "desfazer" window)
+      if (undoTimers.has(opId)) clearTimeout(undoTimers.get(opId));
+      undoTimers.set(opId, setTimeout(() => {
+        undoBtn.style.display = 'none';
+        row.style.display = 'none';
+        atualizarTotal(-1);
+        undoTimers.delete(opId);
+        lastSaved.delete(opId);
+      }, 30000));
+    } catch (e) {
+      setStatus(opId, 'Erro de rede.', false);
+      btn.disabled = false;
+    }
+  }
+
+  async function desfazerCategoria(opId) {
+    const select = document.getElementById('cat-' + opId);
+    const btn = document.getElementById('save-' + opId);
+    const undoBtn = document.getElementById('undo-' + opId);
+    const row = document.getElementById('row-op-' + opId);
+    undoBtn.disabled = true;
+    setStatus(opId, 'Desfazendo...', null);
+    try {
+      const resp = await fetch(`/relatorios/sem-categoria/${opId}/categoria`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ categoria_id: null })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setStatus(opId, data.error || 'Erro ao desfazer.', false);
+        undoBtn.disabled = false;
+        return;
+      }
+      if (undoTimers.has(opId)) { clearTimeout(undoTimers.get(opId)); undoTimers.delete(opId); }
+      lastSaved.delete(opId);
+      select.disabled = false;
+      select.value = '';
+      btn.style.display = 'inline-flex';
+      btn.disabled = false;
+      undoBtn.style.display = 'none';
+      undoBtn.disabled = false;
+      row.style.opacity = '1';
+      setStatus(opId, 'Desfeito.', null);
+    } catch (e) {
+      setStatus(opId, 'Erro de rede.', false);
+      undoBtn.disabled = false;
+    }
+  }
+</script>
+{% endblock %}
