@@ -72,6 +72,7 @@ async def pendencias(
             com_saldo(Operacao.operacoes_sem_saldo),
             func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
             Operacao.operacoes_data_lancamento <= date.today(),
+            Operacao.operacoes_tipo.in_([1, 2, 3]),
         )
         .order_by(
             ContaBancaria.nome_conta.asc(),
