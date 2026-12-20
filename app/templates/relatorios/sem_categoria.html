@@ -99,6 +99,7 @@
   }
   .cat-picker-item:hover, .cat-picker-item.active { background: var(--bg-hover, #2a2933); }
   .cat-picker-empty { padding: 8px 10px; font-size: 12px; color: var(--text-secondary); }
+  .row-tipo-bloqueado { opacity: 0.45; }
 </style>
 
 <script>
@@ -214,7 +215,7 @@
       input.disabled = true;
       undoBtn.style.display = 'inline-flex';
       row.style.opacity = '0.65';
-      const chk = row.querySelector('.row-check'); if (chk) { chk.checked = false; chk.disabled = true; }
+      const chk = row.querySelector('.row-check'); if (chk) { chk.checked = false; chk.disabled = true; chk.dataset.saved = '1'; }
       syncBulkBar();
 
       if (undoTimers.has(opId)) clearTimeout(undoTimers.get(opId));
@@ -262,7 +263,7 @@
       undoBtn.style.display = 'none';
       undoBtn.disabled = false;
       row.style.opacity = '1';
-      const chk = row.querySelector('.row-check'); if (chk) { chk.disabled = false; }
+      const chk = row.querySelector('.row-check'); if (chk) { chk.disabled = false; delete chk.dataset.saved; }
       setStatus(opId, 'Desfeito.', null);
     } catch (e) {
       setStatus(opId, 'Erro de rede.', false);
@@ -284,13 +285,54 @@
     const checkAll = document.getElementById('checkAll');
     count.textContent = String(ids.length);
     bar.style.display = ids.length ? 'flex' : 'none';
+
+    // Safeguard: ao selecionar um tipo, desabilita checkboxes de outros tipos (evita lote misto incompatível)
+    const selectedTipos = new Set();
+    ids.forEach(id => {
+      const row = document.getElementById('row-op-' + id);
+      if (row) selectedTipos.add(parseInt(row.dataset.tipo || '0', 10));
+    });
+    const lockTipo = selectedTipos.size === 1 ? Array.from(selectedTipos)[0] : null;
+    document.querySelectorAll('tr[data-op-id]').forEach(row => {
+      const chk = row.querySelector('.row-check');
+      if (!chk) return;
+      if (chk.dataset.saved === '1') return; // já salvo/ocultando
+      const tipo = parseInt(row.dataset.tipo || '0', 10);
+      if (lockTipo !== null && tipo !== lockTipo && !chk.checked) {
+        chk.disabled = true;
+        row.classList.add('row-tipo-bloqueado');
+      } else {
+        chk.disabled = false;
+        row.classList.remove('row-tipo-bloqueado');
+      }
+    });
+
     const visibleChecks = Array.from(document.querySelectorAll('.row-check:not(:disabled)'));
     checkAll.checked = visibleChecks.length > 0 && visibleChecks.every(c => c.checked);
     checkAll.indeterminate = ids.length > 0 && !checkAll.checked;
   }
 
   function toggleAll(master) {
-    document.querySelectorAll('.row-check:not(:disabled)').forEach(c => { c.checked = master.checked; });
+    const checks = Array.from(document.querySelectorAll('.row-check')).filter(c => c.dataset.saved !== '1');
+    if (master.checked) {
+      // escolhe um tipo âncora: tipo já selecionado; senão o tipo do primeiro elegível
+      const selectedTipos = getSelectedTipos();
+      let anchorTipo = selectedTipos.length === 1 ? selectedTipos[0] : null;
+      if (anchorTipo === null) {
+        const first = checks.find(c => !c.disabled);
+        if (first) {
+          const row = document.getElementById('row-op-' + first.dataset.opId);
+          anchorTipo = row ? parseInt(row.dataset.tipo || '0', 10) : null;
+        }
+      }
+      checks.forEach(c => {
+        const row = document.getElementById('row-op-' + c.dataset.opId);
+        const tipo = row ? parseInt(row.dataset.tipo || '0', 10) : null;
+        c.checked = (anchorTipo === null || tipo === anchorTipo);
+      });
+    } else {
+      checks.forEach(c => { c.checked = false; });
+    }
     syncBulkBar();
   }
 
@@ -381,7 +423,7 @@
         if (btn) btn.style.display = 'none';
         if (undoBtn) undoBtn.style.display = 'inline-flex';
         row.style.opacity = '0.65';
-        const chk = row.querySelector('.row-check'); if (chk) { chk.checked = false; chk.disabled = true; }
+        const chk = row.querySelector('.row-check'); if (chk) { chk.checked = false; chk.disabled = true; chk.dataset.saved = '1'; }
         setStatus(opId, 'Salvo.', true);
         lastSaved.set(opId, { categoria_id: categoriaId, categoria_nome: nome });
         if (undoTimers.has(opId)) clearTimeout(undoTimers.get(opId));
