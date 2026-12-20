@@ -67,6 +67,7 @@ async def dashboard(
         com_saldo(Operacao.operacoes_sem_saldo),
         func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
         Operacao.operacoes_data_lancamento <= date.today(),
+        Operacao.operacoes_tipo.in_([1, 2, 3]),
     ).group_by(Operacao.operacoes_conta).all()
     contas_pendentes = {row.operacoes_conta: int(row.qtd) for row in pendentes_query}
 
