@@ -138,6 +138,11 @@
         Pendências
       </a>
 
+      <a href="/relatorios/sem-categoria" class="nav-item {% if request.url.path == '/relatorios/sem-categoria' %}active{% endif %}">
+        <span class="material-symbols-outlined nav-icon" aria-hidden="true">label_off</span>
+        Sem categoria
+      </a>
+
       <a href="/configuracoes/api-agentes" class="nav-item {% if '/configuracoes' in request.url.path %}active{% endif %}">
         <span class="material-symbols-outlined nav-icon" aria-hidden="true">vpn_key</span>
         API de Agentes
