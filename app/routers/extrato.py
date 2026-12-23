@@ -61,22 +61,29 @@ async def extrato_unificado(
     )
     
     # Filtros de data e status "especial" para o mês atual
+    # Regra de caixa: efetivados entram no mês da efetivação; pendentes no mês do vencimento/lançamento.
     hoje = date.today()
     is_hoje_periodo = (m == hoje.month and y == hoje.year)
+    data_caixa = func.coalesce(func.date(Operacao.operacoes_data_efetivado), Operacao.operacoes_data_lancamento)
 
     if is_hoje_periodo:
         # No mês atual, mostramos:
-        # 1. Tudo o que é do mês atual (efetivado ou não)
-        # 2. Tudo o que está pendente de meses PASSADOS (atrasados)
+        # 1. Efetivados do mês atual (por data de efetivação/caixa)
+        # 2. Pendentes do mês atual (por data de vencimento/lançamento)
+        # 3. Pendentes de meses PASSADOS (atrasados)
         query = query.filter(
             Operacao.operacoes_validacao == 1,
             or_(
-                # Item do mês atual
                 and_(
-                    extract('month', Operacao.operacoes_data_lancamento) == m,
-                    extract('year', Operacao.operacoes_data_lancamento) == y
+                    Operacao.operacoes_efetivado == 1,
+                    extract('month', data_caixa) == m,
+                    extract('year', data_caixa) == y,
                 ),
-                # Item pendente do passado
+                and_(
+                    func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
+                    extract('month', Operacao.operacoes_data_lancamento) == m,
+                    extract('year', Operacao.operacoes_data_lancamento) == y,
+                ),
                 and_(
                     func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
                     Operacao.operacoes_data_lancamento < date(y, m, 1)
@@ -84,11 +91,21 @@ async def extrato_unificado(
             )
         )
     else:
-        # Em outros meses, mostramos apenas o que é daquele mês específico
+        # Em outros meses: efetivados por caixa; pendentes por vencimento/lançamento
         query = query.filter(
-            extract('month', Operacao.operacoes_data_lancamento) == m,
-            extract('year', Operacao.operacoes_data_lancamento) == y,
-            Operacao.operacoes_validacao == 1
+            Operacao.operacoes_validacao == 1,
+            or_(
+                and_(
+                    Operacao.operacoes_efetivado == 1,
+                    extract('month', data_caixa) == m,
+                    extract('year', data_caixa) == y,
+                ),
+                and_(
+                    func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
+                    extract('month', Operacao.operacoes_data_lancamento) == m,
+                    extract('year', Operacao.operacoes_data_lancamento) == y,
+                ),
+            )
         )
 
     # Filtro de Conta
@@ -118,7 +135,6 @@ async def extrato_unificado(
 
     # Ordenação: Efetivados/Normais primeiro, Atrasados (vencidos) por último
     # Conforme solicitado: "vencidos... aparecessem exclusivamente no final da lista"
-    hoje = date.today()
     is_atrasado = case(
         (and_(
             func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
@@ -126,12 +142,14 @@ async def extrato_unificado(
         ), 1),
         else_=0
     )
-    operacoes = query.order_by(is_atrasado, Operacao.operacoes_data_efetivado, Operacao.operacoes_data_lancamento, Operacao.operacoes_id).all()
+    data_ordem = func.coalesce(func.date(Operacao.operacoes_data_efetivado), Operacao.operacoes_data_lancamento)
+    operacoes = query.order_by(is_atrasado, data_ordem, Operacao.operacoes_id).all()
 
-    # Cálculo do saldo anterior (acumulado antes do mês)
+    # Cálculo do saldo anterior (acumulado antes do mês) - caixa: usa data de efetivação
     # Deve considerar apenas a conta selecionada OU todas se nenhuma selecionada
+    data_caixa_saldo = func.coalesce(func.date(Operacao.operacoes_data_efetivado), Operacao.operacoes_data_lancamento)
     sa_query = db.query(func.sum(Operacao.operacoes_valor)).filter(
-        Operacao.operacoes_data_lancamento < date(y, m, 1),
+        data_caixa_saldo < date(y, m, 1),
         Operacao.operacoes_efetivado == 1,
         Operacao.operacoes_validacao == 1,
         com_saldo(Operacao.operacoes_sem_saldo),
@@ -219,6 +237,7 @@ async def extrato_por_conta(
 
     hoje = date.today()
     is_hoje_periodo = (m == hoje.month and y == hoje.year)
+    data_caixa = func.coalesce(func.date(Operacao.operacoes_data_efetivado), Operacao.operacoes_data_lancamento)
 
     query = db.query(Operacao).options(
         joinedload(Operacao.conta),
@@ -234,6 +253,12 @@ async def extrato_por_conta(
         query = query.filter(
             or_(
                 and_(
+                    Operacao.operacoes_efetivado == 1,
+                    extract('month', data_caixa) == m,
+                    extract('year', data_caixa) == y,
+                ),
+                and_(
+                    func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
                     extract('month', Operacao.operacoes_data_lancamento) == m,
                     extract('year', Operacao.operacoes_data_lancamento) == y,
                 ),
@@ -245,8 +270,18 @@ async def extrato_por_conta(
         )
     else:
         query = query.filter(
-            extract('month', Operacao.operacoes_data_lancamento) == m,
-            extract('year', Operacao.operacoes_data_lancamento) == y,
+            or_(
+                and_(
+                    Operacao.operacoes_efetivado == 1,
+                    extract('month', data_caixa) == m,
+                    extract('year', data_caixa) == y,
+                ),
+                and_(
+                    func.coalesce(Operacao.operacoes_efetivado, 0) != 1,
+                    extract('month', Operacao.operacoes_data_lancamento) == m,
+                    extract('year', Operacao.operacoes_data_lancamento) == y,
+                ),
+            )
         )
 
     # Filtro do Tipo de Lançamento
@@ -263,14 +298,16 @@ async def extrato_por_conta(
         ), 1),
         else_=0
     )
-    operacoes = query.order_by(is_atrasado, Operacao.operacoes_data_lancamento, Operacao.operacoes_id).all()
+    data_ordem = func.coalesce(func.date(Operacao.operacoes_data_efetivado), Operacao.operacoes_data_lancamento)
+    operacoes = query.order_by(is_atrasado, data_ordem, Operacao.operacoes_id).all()
 
-    # Saldo anterior
+    # Saldo anterior (caixa: data de efetivação)
+    data_caixa_saldo = func.coalesce(func.date(Operacao.operacoes_data_efetivado), Operacao.operacoes_data_lancamento)
     saldo_anterior = db.query(func.sum(Operacao.operacoes_valor)).filter(
         Operacao.operacoes_conta == conta_id,
         Operacao.operacoes_efetivado == 1,
         Operacao.operacoes_validacao == 1,
-        Operacao.operacoes_data_lancamento < date(y, m, 1),
+        data_caixa_saldo < date(y, m, 1),
         com_saldo(Operacao.operacoes_sem_saldo),
     ).scalar() or 0
 
