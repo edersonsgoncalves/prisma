@@ -149,13 +149,14 @@
     <p class="text-muted" style="font-size:13px; margin:0 0 20px;">Suporta OFX 1.x (SGML) e OFX 2.x (XML) de qualquer banco.</p>
 
     <div class="drop-zone" id="dropZone">
-      <input type="file" id="fileInput" accept=".ofx,.OFX">
+      <input type="file" id="fileInput" accept=".ofx,.OFX" multiple>
       <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
         <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
       </svg>
-      <p id="dropText" style="font-weight:600; color:var(--text-muted); margin-bottom:6px;">Arraste o arquivo aqui ou clique para selecionar</p>
-      <p style="font-size:12px; color:var(--text-muted);">Formato aceito: <code>.ofx</code></p>
+      <p id="dropText" style="font-weight:600; color:var(--text-muted); margin-bottom:6px;">Arraste os arquivos aqui ou clique para selecionar</p>
+      <p style="font-size:12px; color:var(--text-muted);">Formato aceito: <code>.ofx</code> (vários arquivos em fila)</p>
+      <div id="dropFilesList" style="display:none; margin-top:10px; font-size:12px; color:var(--text-secondary); line-height:1.6;"></div>
     </div>
 
     <div class="form-group" id="contaGroup" style="display:none; margin-top:20px;">
@@ -195,7 +196,7 @@
 
     <div style="display:flex; justify-content:flex-end; margin-top:20px;">
       <button class="btn btn-primary btn-sm" id="btnAnalisar" disabled onclick="analisarArquivo()">
-        Analisar arquivo →
+        Analisar arquivo(s) →
       </button>
     </div>
   </div>
@@ -484,7 +485,7 @@
    ESTADO
 ========================================================================= */
 let ofxTransacoes = [];
-let selectedFile  = null;
+let selectedFiles = [];
 let contaId       = null;
 let contaConfirmada = false;
 let contaDetectada  = null;
@@ -581,19 +582,28 @@ dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('dr
 dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
 dz.addEventListener('drop', e => {
   e.preventDefault(); dz.classList.remove('dragover');
-  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
 });
-fi.addEventListener('change', () => { if (fi.files[0]) handleFile(fi.files[0]); });
+fi.addEventListener('change', () => { if (fi.files && fi.files.length) handleFiles(fi.files); });
 
-function handleFile(f) {
-  if (!f.name.toLowerCase().endsWith('.ofx')) {
-    showToast('Selecione um arquivo .ofx', 'error'); return;
+function handleFiles(fileList) {
+  const files = Array.from(fileList || []);
+  const invalid = files.filter(f => !f.name.toLowerCase().endsWith('.ofx'));
+  if (invalid.length) {
+    showToast('Selecione apenas arquivos .ofx', 'error');
+    return;
   }
-  selectedFile = f;
+  selectedFiles = files;
   dz.classList.add('has-file');
-  document.getElementById('dropText').textContent = '✓ ' + f.name + ' (' + (f.size/1024).toFixed(1) + ' KB)';
+  const totalKb = files.reduce((a,f)=>a+f.size,0)/1024;
+  document.getElementById('dropText').textContent = `✓ ${files.length} arquivo(s) selecionado(s) (${totalKb.toFixed(1)} KB total)`;
+  const list = document.getElementById('dropFilesList');
+  if (list) {
+    list.style.display = 'block';
+    list.innerHTML = files.map((f,i)=>`${i+1}. ${esc(f.name)} <span class="text-muted">(${(f.size/1024).toFixed(1)} KB)</span>`).join('<br>');
+  }
   document.getElementById('contaGroup').style.display = '';
-  document.getElementById('btnAnalisar').disabled = false;
+  document.getElementById('btnAnalisar').disabled = files.length === 0;
 }
 document.getElementById('selConta').addEventListener('change', function() {
   contaId = this.value || null;
@@ -785,58 +795,77 @@ function goTo(n) {
 }
 
 /* =========================================================================
-   ANALISAR — POST /ofx/analisar
+   ANALISAR — POST /ofx/analisar (fila sequencial)
 ========================================================================= */
 async function analisarArquivo() {
-  if (!selectedFile) return;
+  if (!selectedFiles || !selectedFiles.length) return;
   const btn = document.getElementById('btnAnalisar');
   btn.disabled = true;
-  btn.textContent = 'Analisando...';
 
-  const fd = new FormData();
-  fd.append('arquivo', selectedFile);
-  if (contaId) fd.append('conta_id', contaId);
+  const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
+    || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
+    || '';
+  const headers = { ...authHeaders() };
+  if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
 
-  try {
-    const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
-      || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
-      || '';
-    const headers = { ...authHeaders() };
-    if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
-    const r = await fetch('/ofx/analisar', {
-      method: 'POST',
-      headers,
-      body: fd,
-    });
-    if (!r.ok) {
-      const e = await r.json();
-      throw new Error(e.detail || 'Erro ' + r.status);
+  const merged = [];
+  const erros = [];
+  contaDetectada = null;
+  contaSugerida = null;
+
+  for (let i = 0; i < selectedFiles.length; i++) {
+    const file = selectedFiles[i];
+    btn.textContent = `Analisando ${i + 1}/${selectedFiles.length}...`;
+    const fd = new FormData();
+    fd.append('arquivo', file);
+    if (contaId) fd.append('conta_id', contaId);
+
+    try {
+      const r = await fetch('/ofx/analisar', { method: 'POST', headers, body: fd });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.detail || ('Erro ' + r.status));
+      }
+      const data = await r.json();
+      const transacoes = (data.transacoes || []).map(t => ({ ...t, _arquivo: file.name, _arquivo_idx: i + 1 }));
+      merged.push(...transacoes);
+      if (!contaDetectada && data.conta_detectada) contaDetectada = data.conta_detectada;
+      if (!contaSugerida && data.conta_sugerida) contaSugerida = data.conta_sugerida;
+    } catch (e) {
+      erros.push(`${file.name}: ${e.message}`);
     }
-    const data = await r.json();
-    ofxTransacoes = data.transacoes || [];
-    contaDetectada = data.conta_detectada || null;
-    contaSugerida  = data.conta_sugerida || null;
-
-    // Se o usuário não selecionou conta, mas o arquivo sugeriu uma, pré-seleciona e exige confirmação explícita
-    if (!contaId && data.conta_sugerida && data.conta_sugerida.conta_id) {
-      contaId = String(data.conta_sugerida.conta_id);
-      contaConfirmada = false;
-      const sel = document.getElementById('selConta');
-      if (sel) sel.value = String(contaId);
-    } else if (contaId) {
-      contaConfirmada = true;
-    }
-    contaIdAnalise = contaId ? String(contaId) : null;
-    atualizarAvisoConta();
-
-    buildRevisao();
-    goTo(2);
-  } catch(e) {
-    showToast('Erro: ' + e.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Analisar arquivo →';
   }
+
+  ofxTransacoes = merged;
+
+  // Se o usuário não selecionou conta, mas algum arquivo sugeriu uma, pré-seleciona e exige confirmação explícita
+  if (!contaId && contaSugerida && contaSugerida.conta_id) {
+    contaId = String(contaSugerida.conta_id);
+    contaConfirmada = false;
+    const sel = document.getElementById('selConta');
+    if (sel) sel.value = String(contaId);
+  } else if (contaId) {
+    contaConfirmada = true;
+  }
+  contaIdAnalise = contaId ? String(contaId) : null;
+  atualizarAvisoConta();
+
+  if (erros.length) {
+    showToast(`Alguns arquivos falharam: ${erros.slice(0,2).join(' | ')}${erros.length>2 ? '...' : ''}`, 'error');
+  }
+
+  if (!ofxTransacoes.length) {
+    showToast(erros.length ? 'Nenhuma transação carregada (houve erros).' : 'Nenhuma transação encontrada nos arquivos.', 'error');
+    btn.disabled = false;
+    btn.textContent = selectedFiles.length > 1 ? `Analisar ${selectedFiles.length} arquivos →` : 'Analisar arquivo →';
+    return;
+  }
+
+  buildRevisao();
+  goTo(2);
+
+  btn.disabled = false;
+  btn.textContent = selectedFiles.length > 1 ? `Analisar ${selectedFiles.length} arquivos →` : 'Analisar arquivo →';
 }
 
 /* =========================================================================
@@ -844,6 +873,17 @@ async function analisarArquivo() {
 ========================================================================= */
 function buildRevisao() {
   let total=0, dup=0, match=0, novo=0;
+
+  // dedup dentro do próprio lote (mesmo FITID em arquivos diferentes)
+  const seenFitids = new Set();
+  ofxTransacoes.forEach(t => {
+    const fid = t.fitid || '';
+    if (fid && seenFitids.has(fid) && t.classificacao !== 'DUPLICIDADE') {
+      t.classificacao = 'DUPLICIDADE';
+      t._dup_lote = true;
+    }
+    if (fid) seenFitids.add(fid);
+  });
 
   const rows = ofxTransacoes.map((t, i) => {
     total++;
@@ -943,6 +983,7 @@ function buildRow(t, i, isDup) {
     <td>
       <div style="font-weight:600; font-size:12px;">${esc((t.memo||'—').substring(0,44))}</div>
       <div style="font-size:10px; color:var(--text-muted); font-family:monospace;">${esc(t.fitid)}</div>
+      ${t._arquivo ? `<div style="font-size:10px; color:var(--text-muted); margin-top:2px;">📄 ${esc(t._arquivo)}</div>` : ''}
       ${sugestaoHint}
     </td>
     <td class="text-right" style="font-weight:600;">${fmtMSinal(t.valor, t.tipo)}</td>
@@ -1285,17 +1326,18 @@ async function executarImportacao() {
    RESET
 ========================================================================= */
 function resetar() {
-  selectedFile = null; ofxTransacoes = []; contaId = null;
+  selectedFiles = []; ofxTransacoes = []; contaId = null;
   contaConfirmada = false; contaDetectada = null; contaSugerida = null; contaIdAnalise = null;
   fi.value = '';
   const sel = document.getElementById('selConta');
   if (sel) sel.value = '';
   dz.classList.remove('has-file','dragover');
-  document.getElementById('dropText').textContent = 'Arraste o arquivo aqui ou clique para selecionar';
+  document.getElementById('dropText').textContent = 'Arraste os arquivos aqui ou clique para selecionar';
+  const list = document.getElementById('dropFilesList'); if (list) { list.style.display = 'none'; list.innerHTML = ''; }
   document.getElementById('contaGroup').style.display = 'none';
   const aviso = document.getElementById('contaAviso'); if (aviso) { aviso.style.display = 'none'; aviso.innerHTML = ''; }
   const det = document.getElementById('contaDetectadaInfo'); if (det) { det.style.display = 'none'; det.innerHTML = ''; }
-  document.getElementById('btnAnalisar').disabled = true;
+  const btn = document.getElementById('btnAnalisar'); btn.disabled = true; btn.textContent = 'Analisar arquivo(s) →';
   document.getElementById('alertDup').style.display = 'none';
   document.getElementById('progressBar').style.width = '0%';
   goTo(1);
