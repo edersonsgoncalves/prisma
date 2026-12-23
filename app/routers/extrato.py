@@ -3,7 +3,7 @@ from pathlib import Path
 from datetime import date, timedelta
 from typing import Optional
 from fastapi import APIRouter, Request, Depends, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from app.templates import templates
 from sqlalchemy.orm import Session, joinedload
@@ -178,6 +178,21 @@ async def extrato_unificado(
         },
     }
 
+    # Categorias para atribuição em lote (sem pais com filhos; com classe)
+    parent_cat_ids = {c.categorias_pai_id for c in categorias if c.categorias_pai_id}
+    categorias_select = []
+    for c in categorias:
+        if c.categorias_id in parent_cat_ids:
+            continue
+        nome = c.categorias_nome
+        if c.pai:
+            nome = f"{c.pai.categorias_nome} > {c.categorias_nome}"
+        categorias_select.append({
+            "id": c.categorias_id,
+            "nome": nome,
+            "classe": c.categorias_classe,
+        })
+
     return templates.TemplateResponse("extrato.html", {
         "request": request,
         "sessao": sessao,
@@ -187,6 +202,7 @@ async def extrato_unificado(
         "agrupado_ui": agrupado_ui,
         "saldo_anterior": saldo_anterior,
         "categorias": categorias,
+        "categorias_select": categorias_select,
         "contas_todas": contas_todas,
         "contas_agrupado": contas_agrupado,
         "projetos": projetos,
@@ -299,3 +315,52 @@ async def extrato_por_conta(
         "data_saldo_anterior": date(y, m, 1) - timedelta(days=1) if m and y else None,
     })
 
+
+
+@router.post("/categoria-lote")
+async def extrato_categoria_lote(
+    request: Request,
+    sessao=Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "JSON inválido"})
+
+    ids = body.get("operacao_ids")
+    categoria_id = body.get("categoria_id")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        return JSONResponse(status_code=422, content={"ok": False, "error": "operacao_ids inválido"})
+    if isinstance(categoria_id, bool) or not isinstance(categoria_id, int):
+        return JSONResponse(status_code=422, content={"ok": False, "error": "categoria_id inválido"})
+
+    cat = db.query(Categoria).filter(Categoria.categorias_id == categoria_id).first()
+    if not cat:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Categoria não encontrada"})
+
+    ops = db.query(Operacao).filter(Operacao.operacoes_id.in_(ids), Operacao.operacoes_validacao == 1).all()
+    found = {o.operacoes_id for o in ops}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Lançamento não encontrado", "missing": missing})
+
+    classe = cat.categorias_classe if cat.categorias_classe is not None else 0
+    atualizados = []
+    for op in ops:
+        if op.operacoes_tipo not in (1, 2, 3):
+            return JSONResponse(status_code=422, content={"ok": False, "error": f"Tipo não permitido (op {op.operacoes_id})"})
+        permitidas = {1: {0, 1}, 2: {0, 2, 3}, 3: {0, 3}}.get(op.operacoes_tipo, {0, 1, 2, 3})
+        if classe not in permitidas:
+            return JSONResponse(status_code=422, content={"ok": False, "error": f"Categoria incompatível com o tipo do lançamento (op {op.operacoes_id})"})
+        op.operacoes_categoria = categoria_id
+        atualizados.append(op.operacoes_id)
+
+    db.commit()
+
+    nome = cat.categorias_nome
+    if cat.categorias_pai_id:
+        pai = db.query(Categoria).filter(Categoria.categorias_id == cat.categorias_pai_id).first()
+        nome = f"{pai.categorias_nome} > {cat.categorias_nome}" if pai else cat.categorias_nome
+
+    return JSONResponse(content={"ok": True, "updated_ids": atualizados, "categoria_id": categoria_id, "categoria_nome": nome})
