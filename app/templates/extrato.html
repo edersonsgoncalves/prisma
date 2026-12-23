@@ -747,11 +747,11 @@
     Inverter contas
   </button>
   <div class="cat-picker" style="min-width:220px; position:relative;">
-    <input type="text" class="form-control form-control-sm" id="bulkCatInput" placeholder="Categoria..." autocomplete="off" onfocus="openBulkCatMenu()" oninput="openBulkCatMenu()">
+    <input type="text" class="form-control form-control-sm" id="bulkCatInput" placeholder="Categoria..." autocomplete="off" onfocus="openBulkCatMenu()" oninput="openBulkCatMenu()" disabled>
     <input type="hidden" id="bulkCatValue">
     <div class="cat-picker-menu" id="bulkCatMenu"></div>
   </div>
-  <button class="btn btn-outline btn-sm" onclick="bulkAtribuirCategoria()">Atribuir categoria</button>
+  <button class="btn btn-outline btn-sm" id="btnBulkCategoria" onclick="bulkAtribuirCategoria()" disabled>Atribuir categoria</button>
   <button class="btn btn-outline btn-sm text-danger" onclick="bulkDelete()" style="border-color: rgba(244, 63, 94, 0.3);">
     Excluir
   </button>
@@ -3073,14 +3073,32 @@
     document.querySelectorAll('.row-checkbox').forEach(cb => {
       if (cb.checked) return;
       const tipo = parseInt(cb.dataset.tipo || cb.closest('tr')?.dataset?.tipo || '0', 10);
-      if (lockTipo !== null && [1,2,3].includes(lockTipo) && [1,2,3].includes(tipo) && tipo !== lockTipo) {
-        cb.disabled = true;
-        cb.closest('tr')?.classList.add('row-tipo-bloqueado');
+      if (lockTipo !== null) {
+        // quando há seleção, bloqueia tipos diferentes (inclui transferências quando seleção é de categoria)
+        if (tipo !== lockTipo) {
+          cb.disabled = true;
+          cb.closest('tr')?.classList.add('row-tipo-bloqueado');
+        } else {
+          cb.disabled = false;
+          cb.closest('tr')?.classList.remove('row-tipo-bloqueado');
+        }
       } else {
         cb.disabled = false;
         cb.closest('tr')?.classList.remove('row-tipo-bloqueado');
       }
     });
+
+    // atribuição de categoria não disponível para transferências (ou seleção inválida)
+    const btnCat = document.getElementById('btnBulkCategoria');
+    const inputCat = document.getElementById('bulkCatInput');
+    const catDisponivel = lockTipo !== null && [1,2,3].includes(lockTipo);
+    if (btnCat) btnCat.disabled = !catDisponivel;
+    if (inputCat) inputCat.disabled = !catDisponivel;
+    if (!catDisponivel) {
+      if (inputCat) inputCat.placeholder = (lockTipo && ![1,2,3].includes(lockTipo)) ? 'Categoria indisponível p/ transferência' : 'Categoria...';
+    } else {
+      if (inputCat) inputCat.placeholder = 'Buscar categoria...';
+    }
   }
 
   // Hook no toggle existente
@@ -3101,8 +3119,7 @@
       }
       checks.forEach(c => {
         const tipo = parseInt(c.dataset.tipo || c.closest('tr')?.dataset?.tipo || '0', 10);
-        const sameTipoOk = anchorTipo === null || ![1,2,3].includes(anchorTipo) || ![1,2,3].includes(tipo) || tipo === anchorTipo;
-        c.checked = sameTipoOk && !c.disabled;
+        c.checked = (anchorTipo === null || tipo === anchorTipo) && !c.disabled;
       });
     } else {
       checks.forEach(c => { c.checked = false; });
