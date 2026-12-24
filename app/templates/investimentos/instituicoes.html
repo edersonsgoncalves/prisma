@@ -52,7 +52,7 @@
   </div>
   <div class="table-wrapper">
     <table>
-      <thead><tr><th>ID</th><th>Nome</th><th>Tipo</th><th>CNPJ</th><th>Status</th><th>Observações</th></tr></thead>
+      <thead><tr><th>ID</th><th>Nome</th><th>Tipo</th><th>CNPJ</th><th>Status</th><th>Observações</th><th style="width:90px;">Ações</th></tr></thead>
       <tbody>
       {% for it in itens %}
         <tr>
@@ -62,12 +62,80 @@
           <td>{{ it.cnpj or '-' }}</td>
           <td>{% if it.ativo %}<span class="badge" style="background:rgba(74,222,128,.15);color:#4ade80;padding:2px 8px;border-radius:999px;font-size:12px;">Ativa</span>{% else %}<span class="badge" style="background:rgba(148,163,184,.15);color:#94a3b8;padding:2px 8px;border-radius:999px;font-size:12px;">Inativa</span>{% endif %}</td>
           <td class="text-muted">{{ it.observacoes or '-' }}</td>
+          <td>
+            <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);"
+              onclick="abrirEditarInstituicao(this)"
+              data-id="{{ it.id }}"
+              data-nome="{{ it.nome|e }}"
+              data-tipo="{{ (it.tipo or '')|e }}"
+              data-cnpj="{{ (it.cnpj or '')|e }}"
+              data-observacoes="{{ (it.observacoes or '')|e }}"
+              data-ativo="{{ 1 if it.ativo else 0 }}">Editar</button>
+          </td>
         </tr>
       {% else %}
-        <tr><td colspan="6" class="text-muted text-center" style="padding:24px;">Nenhuma instituição cadastrada. Cadastre a corretora/banco para usar em carteiras e ativos.</td></tr>
+        <tr><td colspan="7" class="text-muted text-center" style="padding:24px;">Nenhuma instituição cadastrada. Cadastre a corretora/banco para usar em carteiras e ativos.</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+
+<!-- Modal editar instituição -->
+<div class="modal-backdrop" id="modalEditarInstituicao">
+  <div class="modal" style="max-width:760px;">
+    <div class="modal-header">
+      <h2 class="modal-title">Editar instituição</h2>
+      <button class="modal-close" onclick="closeModal('modalEditarInstituicao')">&times;</button>
+    </div>
+    <form method="post" id="formEditarInstituicao">
+      <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
+      <div style="padding:0 24px 16px;">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">Nome *</label>
+            <input class="form-control" name="nome" id="ei-nome" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tipo</label>
+            <select class="form-control" name="tipo" id="ei-tipo">
+              <option value="">(não informado)</option>
+              <option value="Corretora">Corretora</option>
+              <option value="Banco">Banco</option>
+              <option value="Custodiante">Custodiante</option>
+              <option value="Emissor">Emissor</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">CNPJ</label><input class="form-control" name="cnpj" id="ei-cnpj" placeholder="Opcional"></div>
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select class="form-control" name="ativo" id="ei-ativo">
+              <option value="1">Ativa</option>
+              <option value="0">Inativa</option>
+            </select>
+          </div>
+          <div class="form-group" style="grid-column:1/-1;"><label class="form-label">Observações</label><input class="form-control" name="observacoes" id="ei-observacoes" placeholder="Opcional"></div>
+        </div>
+      </div>
+      <div style="padding:16px 24px; display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--border);">
+        <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);" onclick="closeModal('modalEditarInstituicao')">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Salvar alterações</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function abrirEditarInstituicao(btn) {
+  const d = btn.dataset;
+  document.getElementById('formEditarInstituicao').action = `/investimentos/instituicoes/${d.id}/editar`;
+  document.getElementById('ei-nome').value = d.nome || '';
+  document.getElementById('ei-tipo').value = d.tipo || '';
+  document.getElementById('ei-cnpj').value = d.cnpj || '';
+  document.getElementById('ei-observacoes').value = d.observacoes || '';
+  document.getElementById('ei-ativo').value = d.ativo || '1';
+  openModal('modalEditarInstituicao');
+}
+</script>
 {% endblock %}

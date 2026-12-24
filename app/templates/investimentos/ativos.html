@@ -80,7 +80,7 @@
   </div>
   <div class="table-wrapper">
     <table>
-      <thead><tr><th>ID</th><th>Nome</th><th>Classe</th><th>Tipo</th><th>Ticker</th><th>Moeda</th><th>Indexador</th><th>Venc.</th></tr></thead>
+      <thead><tr><th>ID</th><th>Nome</th><th>Classe</th><th>Tipo</th><th>Ticker</th><th>Moeda</th><th>Indexador</th><th>Venc.</th><th style="width:90px;">Ações</th></tr></thead>
       <tbody>
       {% for it in itens %}
         <tr>
@@ -92,12 +92,123 @@
           <td>{% if it.moeda_id %}{{ moedas_map.get(it.moeda_id, '#' ~ it.moeda_id) }}{% else %}-{% endif %}</td>
           <td>{{ it.indexador.codigo if it.indexador else '-' }}</td>
           <td>{{ it.data_vencimento or '-' }}</td>
+          <td>
+            <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);"
+              onclick="abrirEditarAtivo(this)"
+              data-id="{{ it.id }}"
+              data-nome="{{ it.nome|e }}"
+              data-classe="{{ it.classe or '' }}"
+              data-tipo-produto="{{ (it.tipo_produto or '')|e }}"
+              data-ticker="{{ (it.ticker or '')|e }}"
+              data-isin="{{ (it.isin or '')|e }}"
+              data-emissor="{{ (it.emissor or '')|e }}"
+              data-instituicao="{{ it.instituicao_id or '' }}"
+              data-moeda="{{ it.moeda_id or '' }}"
+              data-indexador="{{ it.indexador_id or '' }}"
+              data-taxa="{{ ('' ~ it.taxa_contratada) if it.taxa_contratada is not none else '' }}"
+              data-vencimento="{{ it.data_vencimento.isoformat() if it.data_vencimento else '' }}"
+              data-liquidez="{{ 1 if it.liquidez_diaria else 0 }}"
+              data-observacoes="{{ (it.observacoes or '')|e }}"
+              data-ativo="{{ 1 if it.ativo else 0 }}">Editar</button>
+          </td>
         </tr>
       {% else %}
-        <tr><td colspan="8" class="text-muted text-center" style="padding:24px;">Nenhum ativo/produto cadastrado. Cadastre os ativos para registrar movimentações e posições.</td></tr>
+        <tr><td colspan="9" class="text-muted text-center" style="padding:24px;">Nenhum ativo/produto cadastrado. Cadastre os ativos para registrar movimentações e posições.</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+
+<!-- Modal editar ativo -->
+<div class="modal-backdrop" id="modalEditarAtivo">
+  <div class="modal" style="max-width:900px;">
+    <div class="modal-header">
+      <h2 class="modal-title">Editar ativo/produto</h2>
+      <button class="modal-close" onclick="closeModal('modalEditarAtivo')">&times;</button>
+    </div>
+    <form method="post" id="formEditarAtivo">
+      <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
+      <div style="padding:0 24px 16px;">
+        <div class="form-grid-2">
+          <div class="form-group"><label class="form-label">Nome *</label><input class="form-control" name="nome" id="ea-nome" required></div>
+          <div class="form-group">
+            <label class="form-label">Classe *</label>
+            <select class="form-control" name="classe" id="ea-classe" required>
+              <option value="RENDA_FIXA">Renda Fixa</option>
+              <option value="CAIXINHA">Caixinha (liquidez diária)</option>
+              <option value="ACAO">Ação</option>
+              <option value="ETF">ETF</option>
+              <option value="FI">Fundo (FI)</option>
+              <option value="FII">Fundo Imobiliário (FII)</option>
+              <option value="OUTRO">Outro</option>
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">Tipo/Produto</label><input class="form-control" name="tipo_produto" id="ea-tipo-produto" placeholder="CDB, LCI, LCA, DEBENTURE, TESOURO..."></div>
+          <div class="form-group"><label class="form-label">Ticker/Código</label><input class="form-control" name="ticker" id="ea-ticker"></div>
+          <div class="form-group"><label class="form-label">ISIN</label><input class="form-control" name="isin" id="ea-isin"></div>
+          <div class="form-group"><label class="form-label">Emissor</label><input class="form-control" name="emissor" id="ea-emissor"></div>
+          <div class="form-group">
+            <label class="form-label">Instituição/Corretora</label>
+            <select class="form-control" name="instituicao_id" id="ea-instituicao">
+              <option value="">(nenhuma)</option>
+              {% for i in instituicoes %}<option value="{{ i.id }}">{{ i.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Moeda</label>
+            <select class="form-control" name="moeda_id" id="ea-moeda">
+              <option value="">(padrão/BRL)</option>
+              {% for m in moedas %}<option value="{{ m.idcontas_moedas }}">{{ m.contas_moedas_abrev }} - {{ m.contas_moedas_nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Indexador <span class="text-muted" style="font-weight:400;">(RF/caixinha)</span></label>
+            <select class="form-control" name="indexador_id" id="ea-indexador">
+              <option value="">(nenhum)</option>
+              {% for ix in indexadores %}<option value="{{ ix.id }}">{{ ix.codigo }} - {{ ix.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">Taxa contratada</label><input class="form-control" name="taxa_contratada" id="ea-taxa" placeholder="ex: 110 (110% CDI) ou 12,5"></div>
+          <div class="form-group"><label class="form-label">Vencimento</label><input class="form-control" type="date" name="data_vencimento" id="ea-vencimento"></div>
+          <div class="form-group">
+            <label class="form-label">Liquidez diária</label>
+            <select class="form-control" name="liquidez_diaria" id="ea-liquidez"><option value="0">Não</option><option value="1">Sim</option></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select class="form-control" name="ativo" id="ea-ativo"><option value="1">Ativo</option><option value="0">Inativo</option></select>
+          </div>
+          <div class="form-group" style="grid-column:1/-1;"><label class="form-label">Observações</label><input class="form-control" name="observacoes" id="ea-observacoes"></div>
+        </div>
+      </div>
+      <div style="padding:16px 24px; display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--border);">
+        <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);" onclick="closeModal('modalEditarAtivo')">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Salvar alterações</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function abrirEditarAtivo(btn) {
+  const d = btn.dataset;
+  document.getElementById('formEditarAtivo').action = `/investimentos/ativos/${d.id}/editar`;
+  document.getElementById('ea-nome').value = d.nome || '';
+  document.getElementById('ea-classe').value = d.classe || 'RENDA_FIXA';
+  document.getElementById('ea-tipo-produto').value = d.tipoProduto || '';
+  document.getElementById('ea-ticker').value = d.ticker || '';
+  document.getElementById('ea-isin').value = d.isin || '';
+  document.getElementById('ea-emissor').value = d.emissor || '';
+  document.getElementById('ea-instituicao').value = d.instituicao || '';
+  document.getElementById('ea-moeda').value = d.moeda || '';
+  document.getElementById('ea-indexador').value = d.indexador || '';
+  document.getElementById('ea-taxa').value = d.taxa || '';
+  document.getElementById('ea-vencimento').value = d.vencimento || '';
+  document.getElementById('ea-liquidez').value = d.liquidez || '0';
+  document.getElementById('ea-observacoes').value = d.observacoes || '';
+  document.getElementById('ea-ativo').value = d.ativo || '1';
+  openModal('modalEditarAtivo');
+}
+</script>
 {% endblock %}
