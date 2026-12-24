@@ -5,7 +5,10 @@
 <div class="page-header">
   <div>
     <h1>Pendências</h1>
-    <p>Lançamentos não confirmados e lançamentos sem categoria.</p>
+    <p>Lançamentos não confirmados (passados), agrupados por conta.</p>
+  </div>
+  <div>
+    <a class="btn btn-ghost btn-sm" href="/relatorios/sem-categoria">Sem categoria</a>
   </div>
 </div>
 
@@ -62,48 +65,6 @@
     {% endfor %}
   {% else %}
     <p class="text-muted" style="margin:0;">Nenhum lançamento não confirmado.</p>
-  {% endif %}
-</div>
-
-<div class="card">
-  <div class="card-header">
-    <div>
-      <h2 class="card-title">Sem categoria (deveriam ter)</h2>
-      <p class="text-muted" style="margin:4px 0 0 0; font-size:12px;">Receitas e despesas sem categoria. Total: {{ total_sem_categoria }}</p>
-    </div>
-  </div>
-
-  {% if sem_categoria %}
-    <div class="table-wrapper">
-      <table>
-        <thead>
-          <tr>
-            <th>Data</th>
-            <th>Descrição</th>
-            <th>Conta</th>
-            <th>Tipo</th>
-            <th class="text-right">Valor</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for op in sem_categoria %}
-          <tr>
-            <td>{{ op.operacoes_data_lancamento.strftime('%d/%m/%Y') if op.operacoes_data_lancamento else '-' }}</td>
-            <td>
-              <a href="/extrato?c={{ op.operacoes_conta }}&editar={{ op.operacoes_id }}" style="color:inherit; text-decoration:none;">
-                {{ op.operacoes_descricao or '-' }}
-              </a>
-            </td>
-            <td>{{ op.conta.nome_conta if op.conta else '-' }}</td>
-            <td>{% if op.operacoes_tipo == 1 %}Receita{% elif op.operacoes_tipo == 3 %}Despesa{% else %}{{ op.operacoes_tipo }}{% endif %}</td>
-            <td class="text-right font-bold {{ cor_valor(op.operacoes_valor) }}">{{ formata_moeda(op.operacoes_valor) }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <p class="text-muted" style="margin:0;">Nenhum lançamento sem categoria.</p>
   {% endif %}
 </div>
 {% endblock %}

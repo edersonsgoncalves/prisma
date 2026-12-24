@@ -516,7 +516,7 @@
         
         {% set is_efetivado = (op.operacoes_efetivado == 1) %}
         {% set is_atrasado = (not is_efetivado and op.operacoes_data_lancamento < hoje) %}
-        <tr class="{% if is_efetivado %}{% else %}op-pendente{% endif %} {% if is_atrasado %}op-atrasada{% endif %}">
+        <tr class="{% if is_efetivado %}{% else %}op-pendente{% endif %} {% if is_atrasado %}op-atrasada{% endif %}" data-op-id="{{ op.operacoes_id }}" data-tipo="{{ op.operacoes_tipo }}">
           <td class="text-center">
             <input type="checkbox" class="checkbox-custom row-checkbox" data-id="{{ op.operacoes_id }}" data-tipo="{{ op.operacoes_tipo }}" onclick="toggleRowSelection()">
           </td>
@@ -3141,4 +3141,5 @@
   }
 
 </script>
+
 {% endblock %}

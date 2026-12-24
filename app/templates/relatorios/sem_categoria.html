@@ -1,0 +1,473 @@
+{% extends "base.html" %}
+{% block title %}Lançamentos sem categoria{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Sem categoria</h1>
+    <p>Receitas, despesas e investimentos passados sem categoria. Atribua direto na lista.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header" style="gap:12px; flex-wrap:wrap;">
+    <div>
+      <h2 class="card-title">Lançamentos sem categoria</h2>
+      <p class="text-muted" style="margin:4px 0 0 0; font-size:12px;">Total: <span id="totalSemCategoria">{{ total_sem_categoria }}</span> · <span id="totalFiltrado">{{ total_sem_categoria }}</span> exibido(s)</p>
+    </div>
+    <div style="min-width:260px; flex:1; max-width:420px;">
+      <input type="text" id="buscaLancamento" class="form-control form-control-sm" placeholder="Buscar por descrição, conta, tipo, valor..." oninput="filtrarLancamentos()">
+    </div>
+    <div id="bulkBar" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto;">
+      <span class="text-muted" style="font-size:12px;"><span id="bulkCount">0</span> selecionado(s)</span>
+      <div class="cat-picker" style="min-width:260px;">
+        <input type="text" class="form-control form-control-sm" id="bulkCatInput" placeholder="Buscar categoria para aplicar..." autocomplete="off">
+        <input type="hidden" id="bulkCatValue">
+        <div class="cat-picker-menu" id="bulkCatMenu"></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" onclick="aplicarCategoriaLote()">Aplicar em lote</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="limparSelecao()">Limpar</button>
+      <span id="bulkStatus" style="font-size:12px; color:var(--text-secondary);"></span>
+    </div>
+  </div>
+
+  {% if sem_categoria %}
+  <div class="table-wrapper">
+    <table id="tabelaSemCategoria">
+      <thead>
+        <tr>
+          <th style="width:36px;"><input type="checkbox" id="checkAll" onclick="toggleAll(this)"></th>
+          <th>Data</th>
+          <th>Descrição</th>
+          <th>Conta</th>
+          <th>Tipo</th>
+          <th class="text-right">Valor</th>
+          <th style="min-width:280px;">Categoria</th>
+          <th style="width:170px;">Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for op in sem_categoria %}
+        <tr id="row-op-{{ op.operacoes_id }}" data-op-id="{{ op.operacoes_id }}" data-tipo="{{ op.operacoes_tipo }}">
+          <td><input type="checkbox" class="row-check" data-op-id="{{ op.operacoes_id }}" onchange="syncBulkBar()"></td>
+          <td>{{ op.operacoes_data_lancamento.strftime('%d/%m/%Y') if op.operacoes_data_lancamento else '-' }}</td>
+          <td>
+            <a href="/extrato?c={{ op.operacoes_conta }}&editar={{ op.operacoes_id }}" style="color:inherit; text-decoration:none;">
+              {{ op.operacoes_descricao or '-' }}
+            </a>
+          </td>
+          <td>{{ op.conta.nome_conta if op.conta else '-' }}</td>
+          <td>
+            {% if op.operacoes_tipo == 1 %}Receita
+            {% elif op.operacoes_tipo == 2 %}Investimento
+            {% elif op.operacoes_tipo == 3 %}Despesa
+            {% else %}{{ op.operacoes_tipo }}{% endif %}
+          </td>
+          <td class="text-right font-bold {{ cor_valor(op.operacoes_valor) }}">{{ formata_moeda(op.operacoes_valor) }}</td>
+          <td>
+            <div class="cat-picker">
+              <input type="text" class="form-control form-control-sm" id="cat-input-{{ op.operacoes_id }}" placeholder="Buscar categoria..." autocomplete="off" onfocus="openCatMenu({{ op.operacoes_id }})" oninput="filterCatMenu({{ op.operacoes_id }})">
+              <input type="hidden" id="cat-value-{{ op.operacoes_id }}">
+              <div class="cat-picker-menu" id="cat-menu-{{ op.operacoes_id }}"></div>
+            </div>
+          </td>
+          <td>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-xs" id="save-{{ op.operacoes_id }}" onclick="salvarCategoria({{ op.operacoes_id }})">Salvar</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="undo-{{ op.operacoes_id }}" onclick="desfazerCategoria({{ op.operacoes_id }})" style="display:none;">Desfazer</button>
+              <span id="status-{{ op.operacoes_id }}" style="font-size:12px; color:var(--text-secondary);"></span>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="text-muted" style="margin:0;">Nenhum lançamento sem categoria.</p>
+  {% endif %}
+</div>
+
+<style>
+  .cat-picker { position: relative; min-width: 220px; }
+  .cat-picker-menu {
+    display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px);
+    background: var(--bg-surface, #1b1b24); border: 1px solid var(--border, #333);
+    border-radius: 8px; max-height: 240px; overflow-y: auto; z-index: 30;
+    box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  }
+  .cat-picker-menu.open { display: block; }
+  .cat-picker-item {
+    padding: 8px 10px; font-size: 13px; cursor: pointer; color: var(--text-primary);
+  }
+  .cat-picker-item:hover, .cat-picker-item.active { background: var(--bg-hover, #2a2933); }
+  .cat-picker-empty { padding: 8px 10px; font-size: 12px; color: var(--text-secondary); }
+  .row-tipo-bloqueado { opacity: 0.45; }
+</style>
+
+<script>
+  const CSRF_TOKEN = {{ csrf_token(request) | tojson }};
+  const CATEGORIAS = {{ categorias | tojson | safe }};
+  const undoTimers = new Map();
+  const lastSaved = new Map(); // opId -> {categoria_id, categoria_nome}
+
+  function categoriasParaTipo(tipo) {
+    return CATEGORIAS.filter(c => {
+      const classe = (c.classe === null || c.classe === undefined) ? 0 : Number(c.classe);
+      if (tipo === 1) return [0, 1].includes(classe);
+      if (tipo === 2) return [0, 2, 3].includes(classe);
+      if (tipo === 3) return [0, 3].includes(classe);
+      return true;
+    });
+  }
+
+  function closeAllMenus(exceptId) {
+    document.querySelectorAll('.cat-picker-menu.open').forEach(m => { if (m.id !== exceptId) m.classList.remove('open'); });
+  }
+
+  function renderCatMenu(menuId, tipo, query, onPick) {
+    const menu = document.getElementById(menuId);
+    if (!menu) return;
+    const q = (query || '').trim().toLowerCase();
+    const items = categoriasParaTipo(tipo).filter(c => !q || c.nome.toLowerCase().includes(q));
+    menu.innerHTML = '';
+    if (!items.length) {
+      menu.innerHTML = '<div class="cat-picker-empty">Nenhuma categoria</div>';
+      return;
+    }
+    items.forEach(c => {
+      const div = document.createElement('div');
+      div.className = 'cat-picker-item';
+      div.textContent = c.nome;
+      div.onmousedown = (e) => { e.preventDefault(); onPick(c); };
+      menu.appendChild(div);
+    });
+  }
+
+  function openCatMenu(opId) {
+    const menuId = 'cat-menu-' + opId;
+    closeAllMenus(menuId);
+    const select = document.getElementById('cat-input-' + opId);
+    const tipo = parseInt(select?.dataset?.tipo || document.getElementById('row-op-'+opId)?.dataset?.tipo || '0', 10);
+    renderCatMenu(menuId, tipo, select?.value || '', (c) => pickCategory(opId, c));
+    document.getElementById(menuId)?.classList.add('open');
+  }
+
+  function filterCatMenu(opId) {
+    const menuId = 'cat-menu-' + opId;
+    const input = document.getElementById('cat-input-' + opId);
+    const tipo = parseInt(input?.dataset?.tipo || document.getElementById('row-op-'+opId)?.dataset?.tipo || '0', 10);
+    // ao digitar, limpa valor selecionado até escolher de novo
+    document.getElementById('cat-value-' + opId).value = '';
+    renderCatMenu(menuId, tipo, input.value, (c) => pickCategory(opId, c));
+    document.getElementById(menuId)?.classList.add('open');
+  }
+
+  function pickCategory(opId, cat) {
+    document.getElementById('cat-input-' + opId).value = cat.nome;
+    document.getElementById('cat-value-' + opId).value = String(cat.id);
+    document.getElementById('cat-menu-' + opId)?.classList.remove('open');
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.cat-picker')) closeAllMenus();
+  });
+
+  function setStatus(opId, msg, ok) {
+    const el = document.getElementById('status-' + opId);
+    if (!el) return;
+    el.textContent = msg || '';
+    el.style.color = ok === true ? '#10B981' : (ok === false ? '#F87171' : 'var(--text-secondary)');
+  }
+
+  function atualizarTotal(delta) {
+    const el = document.getElementById('totalSemCategoria');
+    if (!el) return;
+    const n = Math.max(0, (parseInt(el.textContent || '0', 10) || 0) + delta);
+    el.textContent = String(n);
+    filtrarLancamentos();
+  }
+
+  function filtrarLancamentos() {
+    const q = (document.getElementById('buscaLancamento')?.value || '').trim().toLowerCase();
+    let visiveis = 0;
+    document.querySelectorAll('#tabelaSemCategoria tbody tr[data-op-id]').forEach(row => {
+      if (row.dataset.savedHidden === '1') { row.style.display = 'none'; return; }
+      const texto = row.innerText.toLowerCase();
+      const match = !q || texto.includes(q);
+      row.style.display = match ? '' : 'none';
+      if (match) visiveis++;
+      // desmarca itens ocultos pelo filtro para evitar ação em lote invisível
+      if (!match) {
+        const chk = row.querySelector('.row-check');
+        if (chk && chk.checked) chk.checked = false;
+      }
+    });
+    const el = document.getElementById('totalFiltrado');
+    if (el) el.textContent = String(visiveis);
+    syncBulkBar();
+  }
+
+  async function salvarCategoria(opId) {
+    const valEl = document.getElementById('cat-value-' + opId);
+    const btn = document.getElementById('save-' + opId);
+    const undoBtn = document.getElementById('undo-' + opId);
+    const row = document.getElementById('row-op-' + opId);
+    const input = document.getElementById('cat-input-' + opId);
+    const val = valEl?.value ? parseInt(valEl.value, 10) : null;
+    if (!val) { setStatus(opId, 'Selecione uma categoria.', false); return; }
+
+    btn.disabled = true;
+    setStatus(opId, 'Salvando...', null);
+    try {
+      const resp = await fetch(`/relatorios/sem-categoria/${opId}/categoria`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        credentials: 'same-origin',
+        body: JSON.stringify({ categoria_id: val })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setStatus(opId, data.error || 'Erro ao salvar.', false);
+        btn.disabled = false;
+        return;
+      }
+
+      lastSaved.set(opId, { categoria_id: data.categoria_id, categoria_nome: data.categoria_nome });
+      setStatus(opId, 'Salvo.', true);
+      btn.style.display = 'none';
+      input.disabled = true;
+      undoBtn.style.display = 'inline-flex';
+      row.style.opacity = '0.65';
+      const chk = row.querySelector('.row-check'); if (chk) { chk.checked = false; chk.disabled = true; chk.dataset.saved = '1'; }
+      syncBulkBar();
+
+      if (undoTimers.has(opId)) clearTimeout(undoTimers.get(opId));
+      undoTimers.set(opId, setTimeout(() => {
+        undoBtn.style.display = 'none';
+        row.dataset.savedHidden = '1';
+        row.style.display = 'none';
+        atualizarTotal(-1);
+        undoTimers.delete(opId);
+        lastSaved.delete(opId);
+      }, 30000));
+    } catch (e) {
+      setStatus(opId, 'Erro de rede.', false);
+      btn.disabled = false;
+    }
+  }
+
+  async function desfazerCategoria(opId) {
+    const input = document.getElementById('cat-input-' + opId);
+    const valEl = document.getElementById('cat-value-' + opId);
+    const btn = document.getElementById('save-' + opId);
+    const undoBtn = document.getElementById('undo-' + opId);
+    const row = document.getElementById('row-op-' + opId);
+    undoBtn.disabled = true;
+    setStatus(opId, 'Desfazendo...', null);
+    try {
+      const resp = await fetch(`/relatorios/sem-categoria/${opId}/categoria`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        credentials: 'same-origin',
+        body: JSON.stringify({ categoria_id: null })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setStatus(opId, data.error || 'Erro ao desfazer.', false);
+        undoBtn.disabled = false;
+        return;
+      }
+      if (undoTimers.has(opId)) { clearTimeout(undoTimers.get(opId)); undoTimers.delete(opId); }
+      lastSaved.delete(opId);
+      input.disabled = false;
+      input.value = '';
+      valEl.value = '';
+      btn.style.display = 'inline-flex';
+      btn.disabled = false;
+      undoBtn.style.display = 'none';
+      undoBtn.disabled = false;
+      row.style.opacity = '1';
+      const chk = row.querySelector('.row-check'); if (chk) { chk.disabled = false; delete chk.dataset.saved; }
+      setStatus(opId, 'Desfeito.', null);
+    } catch (e) {
+      setStatus(opId, 'Erro de rede.', false);
+      undoBtn.disabled = false;
+    }
+  }
+
+  // --- seleção em lote ---
+  function getSelectedIds() {
+    return Array.from(document.querySelectorAll('.row-check:checked'))
+      .map(el => parseInt(el.dataset.opId, 10))
+      .filter(Boolean);
+  }
+
+  function syncBulkBar() {
+    const ids = getSelectedIds();
+    const bar = document.getElementById('bulkBar');
+    const count = document.getElementById('bulkCount');
+    const checkAll = document.getElementById('checkAll');
+    count.textContent = String(ids.length);
+    bar.style.display = ids.length ? 'flex' : 'none';
+
+    // Safeguard: ao selecionar um tipo, desabilita checkboxes de outros tipos (evita lote misto incompatível)
+    const selectedTipos = new Set();
+    ids.forEach(id => {
+      const row = document.getElementById('row-op-' + id);
+      if (row) selectedTipos.add(parseInt(row.dataset.tipo || '0', 10));
+    });
+    const lockTipo = selectedTipos.size === 1 ? Array.from(selectedTipos)[0] : null;
+    document.querySelectorAll('tr[data-op-id]').forEach(row => {
+      const chk = row.querySelector('.row-check');
+      if (!chk) return;
+      if (chk.dataset.saved === '1') return; // já salvo/ocultando
+      const tipo = parseInt(row.dataset.tipo || '0', 10);
+      if (lockTipo !== null && tipo !== lockTipo && !chk.checked) {
+        chk.disabled = true;
+        row.classList.add('row-tipo-bloqueado');
+      } else {
+        chk.disabled = false;
+        row.classList.remove('row-tipo-bloqueado');
+      }
+    });
+
+    const visibleChecks = Array.from(document.querySelectorAll('.row-check:not(:disabled)'));
+    checkAll.checked = visibleChecks.length > 0 && visibleChecks.every(c => c.checked);
+    checkAll.indeterminate = ids.length > 0 && !checkAll.checked;
+  }
+
+  function toggleAll(master) {
+    const checks = Array.from(document.querySelectorAll('.row-check')).filter(c => {
+      if (c.dataset.saved === '1') return false;
+      const row = c.closest('tr');
+      return row && row.style.display !== 'none';
+    });
+    if (master.checked) {
+      // escolhe um tipo âncora: tipo já selecionado; senão o tipo do primeiro elegível
+      const selectedTipos = getSelectedTipos();
+      let anchorTipo = selectedTipos.length === 1 ? selectedTipos[0] : null;
+      if (anchorTipo === null) {
+        const first = checks.find(c => !c.disabled);
+        if (first) {
+          const row = document.getElementById('row-op-' + first.dataset.opId);
+          anchorTipo = row ? parseInt(row.dataset.tipo || '0', 10) : null;
+        }
+      }
+      checks.forEach(c => {
+        const row = document.getElementById('row-op-' + c.dataset.opId);
+        const tipo = row ? parseInt(row.dataset.tipo || '0', 10) : null;
+        c.checked = (anchorTipo === null || tipo === anchorTipo);
+      });
+    } else {
+      checks.forEach(c => { c.checked = false; });
+    }
+    syncBulkBar();
+  }
+
+  function limparSelecao() {
+    document.querySelectorAll('.row-check').forEach(c => { c.checked = false; });
+    document.getElementById('bulkCatInput').value = '';
+    document.getElementById('bulkCatValue').value = '';
+    document.getElementById('bulkStatus').textContent = '';
+    syncBulkBar();
+  }
+
+  // bulk picker (usa tipo em comum; se misto, mostra categorias compatíveis com todos os tipos selecionados)
+  function getSelectedTipos() {
+    const ids = new Set(getSelectedIds());
+    const tipos = new Set();
+    document.querySelectorAll('tr[data-op-id]').forEach(tr => {
+      const id = parseInt(tr.dataset.opId, 10);
+      if (ids.has(id)) tipos.add(parseInt(tr.dataset.tipo, 10));
+    });
+    return Array.from(tipos);
+  }
+
+  function categoriasParaTipos(tipos) {
+    if (!tipos.length) return CATEGORIAS;
+    return CATEGORIAS.filter(c => tipos.every(t => categoriasParaTipo(t).some(x => x.id === c.id)));
+  }
+
+  function openBulkMenu() {
+    closeAllMenus('bulkCatMenu');
+    const input = document.getElementById('bulkCatInput');
+    const tipos = getSelectedTipos();
+    const q = (input.value || '').trim().toLowerCase();
+    const menu = document.getElementById('bulkCatMenu');
+    const items = categoriasParaTipos(tipos).filter(c => !q || c.nome.toLowerCase().includes(q));
+    menu.innerHTML = '';
+    if (!items.length) menu.innerHTML = '<div class="cat-picker-empty">Nenhuma categoria compatível</div>';
+    items.forEach(c => {
+      const div = document.createElement('div');
+      div.className = 'cat-picker-item';
+      div.textContent = c.nome;
+      div.onmousedown = (e) => { e.preventDefault(); input.value = c.nome; document.getElementById('bulkCatValue').value = String(c.id); menu.classList.remove('open'); };
+      menu.appendChild(div);
+    });
+    menu.classList.add('open');
+  }
+
+  document.getElementById('bulkCatInput')?.addEventListener('focus', openBulkMenu);
+  document.getElementById('bulkCatInput')?.addEventListener('input', () => {
+    document.getElementById('bulkCatValue').value = '';
+    openBulkMenu();
+  });
+
+  function setBulkStatus(msg, ok) {
+    const el = document.getElementById('bulkStatus');
+    el.textContent = msg || '';
+    el.style.color = ok === true ? '#10B981' : (ok === false ? '#F87171' : 'var(--text-secondary)');
+  }
+
+  async function aplicarCategoriaLote() {
+    const ids = getSelectedIds();
+    const categoriaId = parseInt(document.getElementById('bulkCatValue').value || '0', 10);
+    if (!ids.length) { setBulkStatus('Selecione lançamentos.', false); return; }
+    if (!categoriaId) { setBulkStatus('Selecione uma categoria.', false); return; }
+
+    setBulkStatus('Aplicando...', null);
+    try {
+      const resp = await fetch('/relatorios/sem-categoria/categoria-lote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        credentials: 'same-origin',
+        body: JSON.stringify({ operacao_ids: ids, categoria_id: categoriaId })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setBulkStatus(data.error || 'Erro ao aplicar.', false);
+        return;
+      }
+      const nome = data.categoria_nome || '';
+      (data.updated_ids || ids).forEach(opId => {
+        const row = document.getElementById('row-op-' + opId);
+        if (!row || row.style.display === 'none') return;
+        const input = document.getElementById('cat-input-' + opId);
+        const valEl = document.getElementById('cat-value-' + opId);
+        const btn = document.getElementById('save-' + opId);
+        const undoBtn = document.getElementById('undo-' + opId);
+        if (input) { input.value = nome; input.disabled = true; }
+        if (valEl) valEl.value = String(categoriaId);
+        if (btn) btn.style.display = 'none';
+        if (undoBtn) undoBtn.style.display = 'inline-flex';
+        row.style.opacity = '0.65';
+        const chk = row.querySelector('.row-check'); if (chk) { chk.checked = false; chk.disabled = true; chk.dataset.saved = '1'; }
+        setStatus(opId, 'Salvo.', true);
+        lastSaved.set(opId, { categoria_id: categoriaId, categoria_nome: nome });
+        if (undoTimers.has(opId)) clearTimeout(undoTimers.get(opId));
+        undoTimers.set(opId, setTimeout(() => {
+          undoBtn.style.display = 'none';
+          row.style.display = 'none';
+          atualizarTotal(-1);
+          undoTimers.delete(opId);
+          lastSaved.delete(opId);
+        }, 30000));
+      });
+      limparSelecao();
+    } catch (e) {
+      setBulkStatus('Erro de rede.', false);
+    }
+  }
+</script>
+{% endblock %}
