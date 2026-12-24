@@ -62,7 +62,7 @@
   </div>
   <div class="table-wrapper">
     <table>
-      <thead><tr><th>ID</th><th>Nome</th><th>Instituição</th><th>Conta financeira vinculada</th><th>Moeda base</th><th>Saldo caixa</th><th>Integração</th></tr></thead>
+      <thead><tr><th>ID</th><th>Nome</th><th>Instituição</th><th>Conta financeira vinculada</th><th>Moeda base</th><th>Saldo caixa</th><th>Integração</th><th style="width:90px;">Ações</th></tr></thead>
       <tbody>
       {% for it in itens %}
         <tr>
@@ -72,13 +72,102 @@
           <td>{% if it.conta_financeira_id %}{{ contas_map.get(it.conta_financeira_id, '#' ~ it.conta_financeira_id) }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td>{% if it.moeda_base_id %}{{ moedas_map.get(it.moeda_base_id, '#' ~ it.moeda_base_id) }}{% else %}<span class="text-muted">padrão</span>{% endif %}</td>
           <td class="font-bold">{{ saldos_caixa.get(it.id, 0) if saldos_caixa is defined else '-' }}</td>
-          <td>{% if it.conta_financeira_id %}<span style="color:#4ade80; font-size:12px;">Pronta p/ integração</span>{% else %}<span class="text-muted" style="font-size:12px;">Sem vínculo</span>{% endif %}</td>
+          <td>
+            {% if not it.ativo %}<span class="text-muted" style="font-size:12px;">Inativa</span>
+            {% elif it.conta_financeira_id %}<span style="color:#4ade80; font-size:12px;">Pronta p/ integração</span>
+            {% else %}<span class="text-muted" style="font-size:12px;">Sem vínculo</span>{% endif %}
+          </td>
+          <td>
+            <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);"
+              onclick="abrirEditarCarteira(this)"
+              data-id="{{ it.id }}"
+              data-nome="{{ it.nome|e }}"
+              data-instituicao="{{ it.instituicao_id or '' }}"
+              data-conta="{{ it.conta_financeira_id or '' }}"
+              data-moeda="{{ it.moeda_base_id or '' }}"
+              data-descricao="{{ (it.descricao or '')|e }}"
+              data-ativo="{{ 1 if it.ativo else 0 }}">Editar</button>
+          </td>
         </tr>
       {% else %}
-        <tr><td colspan="7" class="text-muted text-center" style="padding:24px;">Nenhuma carteira cadastrada. Crie uma carteira e, se desejar integrar aportes/retiradas, vincule uma conta financeira.</td></tr>
+        <tr><td colspan="8" class="text-muted text-center" style="padding:24px;">Nenhuma carteira cadastrada. Crie uma carteira e, se desejar integrar aportes/retiradas, vincule uma conta financeira.</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+
+<!-- Modal editar carteira -->
+<div class="modal-backdrop" id="modalEditarCarteira">
+  <div class="modal" style="max-width:760px;">
+    <div class="modal-header">
+      <h2 class="modal-title">Editar carteira</h2>
+      <button class="modal-close" onclick="closeModal('modalEditarCarteira')">&times;</button>
+    </div>
+    <form method="post" id="formEditarCarteira">
+      <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
+      <div style="padding:0 24px 16px;">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">Nome *</label>
+            <input class="form-control" name="nome" id="ec-nome" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Instituição/Corretora</label>
+            <select class="form-control" name="instituicao_id" id="ec-instituicao">
+              <option value="">(nenhuma)</option>
+              {% for i in instituicoes %}<option value="{{ i.id }}">{{ i.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Conta financeira vinculada <span class="text-muted" style="font-weight:400;">(para aportes/resgates)</span></label>
+            <select class="form-control" name="conta_financeira_id" id="ec-conta">
+              <option value="">(sem vínculo)</option>
+              {% for c in contas %}<option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Moeda base</label>
+            <select class="form-control" name="moeda_base_id" id="ec-moeda">
+              <option value="">(padrão)</option>
+              {% for m in moedas %}<option value="{{ m.idcontas_moedas }}">{{ m.contas_moedas_abrev }} - {{ m.contas_moedas_nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group" style="grid-column:1/-1;">
+            <label class="form-label">Descrição</label>
+            <input class="form-control" name="descricao" id="ec-descricao" placeholder="Opcional">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select class="form-control" name="ativo" id="ec-ativo">
+              <option value="1">Ativa</option>
+              <option value="0">Inativa</option>
+            </select>
+          </div>
+        </div>
+        <p class="text-muted" style="font-size:12px; margin:8px 0 0;">
+          Dica: para “caixinha dentro da mesma conta” (sem saída real do saldo), não use integração financeira automática; prefira registrar movimentação em <code>/investimentos/movimentacoes</code> sem integração.
+        </p>
+      </div>
+      <div style="padding:16px 24px; display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--border);">
+        <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);" onclick="closeModal('modalEditarCarteira')">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Salvar alterações</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function abrirEditarCarteira(btn) {
+  const d = btn.dataset;
+  document.getElementById('formEditarCarteira').action = `/investimentos/carteiras/${d.id}/editar`;
+  document.getElementById('ec-nome').value = d.nome || '';
+  document.getElementById('ec-instituicao').value = d.instituicao || '';
+  document.getElementById('ec-conta').value = d.conta || '';
+  document.getElementById('ec-moeda').value = d.moeda || '';
+  document.getElementById('ec-descricao').value = d.descricao || '';
+  document.getElementById('ec-ativo').value = d.ativo || '1';
+  openModal('modalEditarCarteira');
+}
+</script>
 {% endblock %}

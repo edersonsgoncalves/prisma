@@ -99,6 +99,36 @@ async def criar_instituicao(
         return RedirectResponse(url=f"/investimentos/instituicoes?erro={quote(str(e))}", status_code=303)
 
 
+@router.post("/instituicoes/{instituicao_id}/editar")
+async def editar_instituicao(
+    instituicao_id: int,
+    request: Request,
+    nome: str = Form(...),
+    cnpj: Optional[str] = Form(None),
+    tipo: Optional[str] = Form(None),
+    observacoes: Optional[str] = Form(None),
+    ativo: Optional[str] = Form("1"),
+    sessao=Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        it = db.query(InvestInstituicao).filter(InvestInstituicao.id == instituicao_id).first()
+        if not it:
+            raise ValueError("Instituição não encontrada.")
+        if not nome.strip():
+            raise ValueError("Informe o nome da instituição.")
+        it.nome = nome.strip()
+        it.cnpj = (cnpj or None)
+        it.tipo = (tipo or None)
+        it.observacoes = (observacoes or None)
+        it.ativo = 1 if str(ativo) == "1" else 0
+        db.commit()
+        return RedirectResponse(url=f"/investimentos/instituicoes?msg={quote('Instituição atualizada com sucesso.')}", status_code=303)
+    except Exception as e:
+        db.rollback()
+        return RedirectResponse(url=f"/investimentos/instituicoes?erro={quote(str(e))}", status_code=303)
+
+
 # ── Carteiras ────────────────────────────────────────────────────────────────
 
 @router.get("/carteiras", response_class=HTMLResponse)
@@ -143,6 +173,38 @@ async def criar_carteira(
         ))
         db.commit()
         return RedirectResponse(url=f"/investimentos/carteiras?msg={quote('Carteira cadastrada com sucesso.')}", status_code=303)
+    except Exception as e:
+        db.rollback()
+        return RedirectResponse(url=f"/investimentos/carteiras?erro={quote(str(e))}", status_code=303)
+
+
+@router.post("/carteiras/{carteira_id}/editar")
+async def editar_carteira(
+    carteira_id: int,
+    request: Request,
+    nome: str = Form(...),
+    instituicao_id: Optional[str] = Form(None),
+    conta_financeira_id: Optional[str] = Form(None),
+    moeda_base_id: Optional[str] = Form(None),
+    descricao: Optional[str] = Form(None),
+    ativo: Optional[str] = Form("1"),
+    sessao=Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        c = db.query(InvestCarteira).filter(InvestCarteira.id == carteira_id).first()
+        if not c:
+            raise ValueError("Carteira não encontrada.")
+        if not nome.strip():
+            raise ValueError("Informe o nome da carteira.")
+        c.nome = nome.strip()
+        c.instituicao_id = _parse_optional_int(instituicao_id)
+        c.conta_financeira_id = _parse_optional_int(conta_financeira_id)
+        c.moeda_base_id = _parse_optional_int(moeda_base_id)
+        c.descricao = (descricao or None)
+        c.ativo = 1 if str(ativo) == "1" else 0
+        db.commit()
+        return RedirectResponse(url=f"/investimentos/carteiras?msg={quote('Carteira atualizada com sucesso.')}", status_code=303)
     except Exception as e:
         db.rollback()
         return RedirectResponse(url=f"/investimentos/carteiras?erro={quote(str(e))}", status_code=303)
@@ -207,6 +269,56 @@ async def criar_ativo(
         ))
         db.commit()
         return RedirectResponse(url=f"/investimentos/ativos?msg={quote('Ativo/produto cadastrado com sucesso.')}", status_code=303)
+    except Exception as e:
+        db.rollback()
+        return RedirectResponse(url=f"/investimentos/ativos?erro={quote(str(e))}", status_code=303)
+
+
+@router.post("/ativos/{ativo_id}/editar")
+async def editar_ativo(
+    ativo_id: int,
+    request: Request,
+    nome: str = Form(...),
+    classe: str = Form(...),
+    tipo_produto: Optional[str] = Form(None),
+    ticker: Optional[str] = Form(None),
+    isin: Optional[str] = Form(None),
+    emissor: Optional[str] = Form(None),
+    instituicao_id: Optional[str] = Form(None),
+    moeda_id: Optional[str] = Form(None),
+    indexador_id: Optional[str] = Form(None),
+    taxa_contratada: Optional[str] = Form(None),
+    data_vencimento: Optional[str] = Form(None),
+    liquidez_diaria: Optional[str] = Form("0"),
+    observacoes: Optional[str] = Form(None),
+    ativo: Optional[str] = Form("1"),
+    sessao=Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        it = db.query(InvestAtivo).filter(InvestAtivo.id == ativo_id).first()
+        if not it:
+            raise ValueError("Ativo/produto não encontrado.")
+        if not nome.strip():
+            raise ValueError("Informe o nome do ativo/produto.")
+        dv = date.fromisoformat(data_vencimento) if data_vencimento else None
+        taxa = _parse_decimal_br(taxa_contratada, "0") if (taxa_contratada and str(taxa_contratada).strip()) else None
+        it.nome = nome.strip()
+        it.classe = classe.strip()
+        it.tipo_produto = (tipo_produto or None)
+        it.ticker = (ticker.strip() if ticker else None)
+        it.isin = (isin.strip() if isin else None)
+        it.emissor = (emissor or None)
+        it.instituicao_id = _parse_optional_int(instituicao_id)
+        it.moeda_id = _parse_optional_int(moeda_id)
+        it.indexador_id = _parse_optional_int(indexador_id)
+        it.taxa_contratada = taxa
+        it.data_vencimento = dv
+        it.liquidez_diaria = 1 if str(liquidez_diaria) == "1" else 0
+        it.observacoes = (observacoes or None)
+        it.ativo = 1 if str(ativo) == "1" else 0
+        db.commit()
+        return RedirectResponse(url=f"/investimentos/ativos?msg={quote('Ativo/produto atualizado com sucesso.')}", status_code=303)
     except Exception as e:
         db.rollback()
         return RedirectResponse(url=f"/investimentos/ativos?erro={quote(str(e))}", status_code=303)
