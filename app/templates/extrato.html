@@ -518,7 +518,7 @@
         {% set is_atrasado = (not is_efetivado and op.operacoes_data_lancamento < hoje) %}
         <tr class="{% if is_efetivado %}{% else %}op-pendente{% endif %} {% if is_atrasado %}op-atrasada{% endif %}">
           <td class="text-center">
-            <input type="checkbox" class="checkbox-custom row-checkbox" data-id="{{ op.operacoes_id }}" onclick="toggleRowSelection()">
+            <input type="checkbox" class="checkbox-custom row-checkbox" data-id="{{ op.operacoes_id }}" data-tipo="{{ op.operacoes_tipo }}" onclick="toggleRowSelection()">
           </td>
           <td class="nowrap">
             <div class="flex items-center gap-2">
@@ -735,20 +735,34 @@
 </div>
 
 <!-- Barra Ações em Massa Flutuante -->
-<div class="bulk-actions-bar" id="bulkActionsBar">
-  <div class="bulk-count"><span id="selectedCount">0</span> selecionados</div>
-  <button class="btn btn-primary btn-sm" onclick="bulkConciliar()">
-    Efetivar Todos
-  </button>
-  <button class="btn btn-outline btn-sm" onclick="bulkConverterTransferencia()">
-    Converter p/ transferência
-  </button>
-  <button class="btn btn-outline btn-sm" onclick="bulkInverterTransferencia()">
-    Inverter contas
-  </button>
-  <button class="btn btn-outline btn-sm text-danger" onclick="bulkDelete()" style="border-color: rgba(244, 63, 94, 0.3);">
-    Excluir
-  </button>
+<div class="bulk-actions-bar" id="bulkActionsBar" style="flex-direction:column; align-items:stretch; gap:10px;">
+  <div id="bulkCategoriaPanel" style="display:none; width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; background:rgba(255,255,255,.03);">
+    <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+      <div style="flex:1; min-width:220px;">
+        <label class="form-label" style="font-size:11px; margin-bottom:4px;">Categoria (lote)</label>
+        <select id="bulkCategoriaSelect" class="form-control" style="font-size:12px;">
+          <option value="">Selecione uma categoria...</option>
+          {% set parent_ids = categorias | map(attribute='categorias_pai_id') | select | list %}
+          {% for cat in categorias if not (cat.categorias_id in parent_ids) %}
+          <option value="{{ cat.categorias_id }}" data-classe="{{ cat.categorias_classe if cat.categorias_classe is not none else 0 }}">{{ cat.categorias_nome }}</option>
+          {% endfor %}
+        </select>
+        <small class="text-muted" id="bulkCategoriaHint" style="font-size:10px;">Apenas categorias compatíveis com o tipo selecionado.</small>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="bulkAplicarCategoria()">Aplicar</button>
+        <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);" onclick="toggleBulkCategoria(false)">Cancelar</button>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center;">
+    <div class="bulk-count"><span id="selectedCount">0</span> selecionados</div>
+    <button class="btn btn-primary btn-sm" id="bulkBtnEfetivar" onclick="bulkConciliar()">Efetivar Todos</button>
+    <button class="btn btn-outline btn-sm" id="bulkBtnConverter" onclick="bulkConverterTransferencia()" style="display:none;">Converter p/ transferência</button>
+    <button class="btn btn-outline btn-sm" id="bulkBtnCategoria" onclick="toggleBulkCategoria()" style="display:none;">Atribuir categoria</button>
+    <button class="btn btn-outline btn-sm" id="bulkBtnInverter" onclick="bulkInverterTransferencia()" style="display:none;">Inverter contas</button>
+    <button class="btn btn-outline btn-sm text-danger" id="bulkBtnExcluir" onclick="bulkDelete()" style="border-color: rgba(244, 63, 94, 0.3);">Excluir</button>
+  </div>
 </div>
 
 <!-- Removido <style> block pois foi movido para main.css -->
@@ -2791,67 +2805,162 @@
   }
 
   // Ações em massa
+  function getSelectionInfo() {
+    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
+    const items = checked.map(cb => {
+      const row = cb.closest('tr');
+      const btn = row ? row.querySelector('button[data-tipo]') : null;
+      const tipoRaw = (cb.dataset.tipo !== undefined && cb.dataset.tipo !== '') ? cb.dataset.tipo : (btn ? btn.dataset.tipo : null);
+      const tipo = (tipoRaw === null || tipoRaw === undefined || tipoRaw === '') ? null : parseInt(tipoRaw, 10);
+      return { id: cb.dataset.id, tipo: Number.isNaN(tipo) ? null : tipo };
+    });
+    const tipos = [...new Set(items.map(i => i.tipo).filter(t => t !== null))];
+    const allSimple = tipos.length > 0 && tipos.every(t => [1, 2, 3].includes(t));
+    const allTransfer = tipos.length > 0 && tipos.every(t => t === 4);
+    const sameType = tipos.length === 1;
+    return { items, ids: items.map(i => i.id), tipos, allSimple, allTransfer, sameType, count: items.length };
+  }
+
   function toggleSelectAll(cb) {
     const checkboxes = document.querySelectorAll('.row-checkbox');
-    checkboxes.forEach(c => c.checked = cb.checked);
+    checkboxes.forEach(c => { c.checked = cb.checked; });
     toggleRowSelection();
   }
 
   function toggleRowSelection() {
-    const selected = document.querySelectorAll('.row-checkbox:checked');
+    const info = getSelectionInfo();
     const bar = document.getElementById('bulkActionsBar');
     const count = document.getElementById('selectedCount');
-    
-    if (selected.length > 0) {
+
+    if (info.count > 0) {
       bar.classList.add('active');
-      count.innerText = selected.length;
+      count.innerText = info.count;
     } else {
       bar.classList.remove('active');
       const sa = document.getElementById('selectAllExtrato');
       if (sa) sa.checked = false;
+      toggleBulkCategoria(false);
+    }
+
+    // Regras de visibilidade das ações (apenas ações válidas para TODOS os selecionados)
+    const showConverter = info.allSimple && info.sameType;
+    const showCategoria = info.allSimple && info.sameType; // categoria depende do tipo; lote exige compatibilidade
+    const showInverter = info.allTransfer;
+
+    const btnConv = document.getElementById('bulkBtnConverter');
+    const btnCat = document.getElementById('bulkBtnCategoria');
+    const btnInv = document.getElementById('bulkBtnInverter');
+    if (btnConv) btnConv.style.display = showConverter ? '' : 'none';
+    if (btnCat) btnCat.style.display = showCategoria ? '' : 'none';
+    if (btnInv) btnInv.style.display = showInverter ? '' : 'none';
+
+    // Se o painel de categoria estiver aberto mas a seleção ficou incompatível, fecha
+    if (!showCategoria) toggleBulkCategoria(false);
+    if (showCategoria) syncBulkCategoriaOptions(info);
+
+    // Atualiza estado do "selecionar todos"
+    const all = document.querySelectorAll('.row-checkbox');
+    const sel = document.querySelectorAll('.row-checkbox:checked');
+    const sa = document.getElementById('selectAllExtrato');
+    if (sa) sa.checked = all.length > 0 && sel.length === all.length;
+  }
+
+  function toggleBulkCategoria(force) {
+    const panel = document.getElementById('bulkCategoriaPanel');
+    if (!panel) return;
+    const show = (typeof force === 'boolean') ? force : (panel.style.display === 'none');
+    if (show) {
+      const info = getSelectionInfo();
+      if (!(info.allSimple && info.sameType)) return;
+      syncBulkCategoriaOptions(info);
+    }
+    panel.style.display = show ? 'block' : 'none';
+  }
+
+  function syncBulkCategoriaOptions(info) {
+    const sel = document.getElementById('bulkCategoriaSelect');
+    const hint = document.getElementById('bulkCategoriaHint');
+    if (!sel) return;
+    const tipo = (info && info.tipos && info.tipos.length === 1) ? info.tipos[0] : null;
+    // Mapa de compatibilidade (classe categoria -> tipos permitidos)
+    // classe 0 = neutra, 1 = receita, 2 = despesa, 3 = despesa (legado), etc.
+    const permitidasPorTipo = { 1: new Set([0, 1]), 2: new Set([0, 2, 3]), 3: new Set([0, 3]) };
+    const permitidas = tipo ? (permitidasPorTipo[tipo] || new Set([0,1,2,3])) : null;
+
+    Array.from(sel.options).forEach((opt, idx) => {
+      if (idx === 0) { opt.hidden = false; opt.disabled = false; return; }
+      const classe = parseInt(opt.dataset.classe || '0', 10);
+      const ok = !permitidas || permitidas.has(Number.isNaN(classe) ? 0 : classe);
+      opt.hidden = !ok;
+      opt.disabled = !ok;
+    });
+
+    // Se a opção selecionada ficou inválida, limpa
+    if (sel.selectedOptions.length && sel.selectedOptions[0].disabled) sel.value = '';
+    if (hint) {
+      if (tipo === 1) hint.textContent = 'Mostrando categorias compatíveis com Receita.';
+      else if (tipo === 2) hint.textContent = 'Mostrando categorias compatíveis com Investimento/Despesa.';
+      else if (tipo === 3) hint.textContent = 'Mostrando categorias compatíveis com Despesa.';
+      else hint.textContent = 'Selecione lançamentos do mesmo tipo para atribuir categoria em lote.';
+    }
+  }
+
+  async function bulkAplicarCategoria() {
+    const info = getSelectionInfo();
+    if (!(info.allSimple && info.sameType)) {
+      return showAlertModal('Selecione apenas lançamentos do mesmo tipo (receita/despesa/investimento) para atribuir categoria em lote.', { title: 'Atenção' });
+    }
+    const sel = document.getElementById('bulkCategoriaSelect');
+    const categoriaId = sel ? parseInt(sel.value, 10) : NaN;
+    if (!categoriaId) return showAlertModal('Selecione uma categoria.', { title: 'Atenção' });
+
+    const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
+      || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
+      || '';
+    const headers = { 'Content-Type': 'application/json' };
+    if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
+
+    try {
+      const resp = await fetch('/extrato/categoria-lote', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ operacao_ids: info.ids.map(id => parseInt(id, 10)), categoria_id: categoriaId })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        return showAlertModal(data.error || 'Erro ao aplicar categoria em lote.', { title: 'Erro' });
+      }
+      // Recarrega mantendo filtros/período (mais simples e consistente)
+      window.location.reload();
+    } catch (e) {
+      return showAlertModal('Erro de rede ao aplicar categoria em lote.', { title: 'Erro' });
     }
   }
 
   let _bulkConverterIds = [];
 
   async function bulkConverterTransferencia() {
-    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
-    const ids = checked.map(cb => cb.dataset.id);
-    if (ids.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
-
-    const tipos = [...new Set(checked.map(cb => {
-      const row = cb.closest('tr');
-      const btn = row ? row.querySelector('button[data-tipo]') : null;
-      return btn ? btn.dataset.tipo : null;
-    }).filter(Boolean))];
-    if (tipos.length > 1) {
-      return showAlertModal('Selecione apenas lançamentos do mesmo tipo (ex.: só despesas ou só receitas) para converter em lote.', { title: 'Atenção' });
-    }
-    if (tipos.length === 1 && !['1','2','3'].includes(tipos[0])) {
-      return showAlertModal('Apenas lançamentos simples (receita/despesa/investimento) podem ser convertidos.', { title: 'Atenção' });
+    const info = getSelectionInfo();
+    if (info.count === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
+    if (!(info.allSimple && info.sameType)) {
+      return showAlertModal('Selecione apenas lançamentos do mesmo tipo (somente receitas, somente despesas ou somente investimentos) para converter em lote.', { title: 'Atenção' });
     }
 
-    _bulkConverterIds = ids;
+    _bulkConverterIds = info.ids;
     document.getElementById('converter_op_id').value = 'bulk';
     document.getElementById('converter_conta_destino').value = '';
-    const tipo = tipos[0] || '3';
-    const label = (String(tipo) === '1') ? 'Conta de origem (de onde veio)' : 'Conta de destino (para onde foi)';
+    const tipo = String(info.tipos[0] || '3');
+    const label = (tipo === '1') ? 'Conta de origem (de onde veio)' : 'Conta de destino (para onde foi)';
     document.getElementById('labelConverterConta').innerText = label + ' (aplicada a todos os selecionados)';
     openModal('modalConverterTransf');
   }
 
   async function bulkInverterTransferencia() {
-    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
-    const items = checked.map(cb => {
-      const row = cb.closest('tr');
-      const btn = row ? row.querySelector('button[data-tipo]') : null;
-      return { id: cb.dataset.id, tipo: btn ? btn.dataset.tipo : null };
-    });
-    if (items.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
-    const naoTransf = items.filter(it => String(it.tipo) !== '4');
-    if (naoTransf.length) return showAlertModal('Selecione apenas transferências para inverter em lote.', { title: 'Atenção' });
+    const info = getSelectionInfo();
+    if (info.count === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
+    if (!info.allTransfer) return showAlertModal('Selecione apenas transferências para inverter em lote.', { title: 'Atenção' });
 
-    if (!await showConfirmModal(`Inverter origem/destino de ${items.length} transferência(s)?`, { title: 'Inverter contas', okText: 'Inverter' })) return;
+    if (!await showConfirmModal(`Inverter origem/destino de ${info.count} transferência(s)?`, { title: 'Inverter contas', okText: 'Inverter' })) return;
 
     const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
       || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
@@ -2860,7 +2969,7 @@
     if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
 
     let ok = 0, erros = [];
-    for (const it of items) {
+    for (const it of info.items) {
       try {
         const resp = await fetch(`/lancamentos/editar/${it.id}`);
         const data = await resp.json();
