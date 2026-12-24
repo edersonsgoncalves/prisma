@@ -914,6 +914,13 @@ function buildRevisao() {
       }
     }
 
+    // Quando há sugestão de transferência COM match existente na base de dados,
+    // garantir que a ação seja 'efetivar' (atualizar match) em vez de 'inserir'
+    // (evita criar lançamento duplicado quando o sistema já identificou um par)
+    if (t.sugestaoTransferencia && t.matchDb && t.acao === 'inserir') {
+      t.acao = 'efetivar';
+    }
+
     return buildRow(t, i, isDup);
   }).join('');
 
