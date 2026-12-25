@@ -735,27 +735,34 @@
 </div>
 
 <!-- Barra Ações em Massa Flutuante -->
-<div class="bulk-actions-bar" id="bulkActionsBar">
-  <div class="bulk-count"><span id="selectedCount">0</span> selecionados</div>
-  <button class="btn btn-primary btn-sm" onclick="bulkConciliar()">
-    Efetivar Todos
-  </button>
-  <button class="btn btn-outline btn-sm" onclick="bulkConverterTransferencia()">
-    Converter p/ transferência
-  </button>
-  <button class="btn btn-outline btn-sm" onclick="bulkInverterTransferencia()">
-    Inverter contas
-  </button>
-  <div class="cat-picker" style="min-width:220px; position:relative;">
-    <input type="text" class="form-control form-control-sm" id="bulkCatInput" placeholder="Categoria..." autocomplete="off" onfocus="openBulkCatMenu()" oninput="openBulkCatMenu()" disabled>
-    <input type="hidden" id="bulkCatValue">
-    <div class="cat-picker-menu" id="bulkCatMenu"></div>
+<div class="bulk-actions-bar" id="bulkActionsBar" style="flex-direction:column; align-items:stretch; gap:10px;">
+  <div id="bulkCategoriaPanel" style="display:none; width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; background:rgba(255,255,255,.03);">
+    <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+      <div style="flex:1; min-width:220px;">
+        <label class="form-label" style="font-size:11px; margin-bottom:4px;">Categoria (lote)</label>
+        <select id="bulkCategoriaSelect" class="form-control" style="font-size:12px;">
+          <option value="">Selecione uma categoria...</option>
+          {% set parent_ids = categorias | map(attribute='categorias_pai_id') | select | list %}
+          {% for cat in categorias if not (cat.categorias_id in parent_ids) %}
+          <option value="{{ cat.categorias_id }}" data-classe="{{ cat.categorias_classe if cat.categorias_classe is not none else 0 }}">{{ cat.categorias_nome }}</option>
+          {% endfor %}
+        </select>
+        <small class="text-muted" id="bulkCategoriaHint" style="font-size:10px;">Apenas categorias compatíveis com o tipo selecionado.</small>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="bulkAplicarCategoria()">Aplicar</button>
+        <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);" onclick="toggleBulkCategoria(false)">Cancelar</button>
+      </div>
+    </div>
   </div>
-  <button class="btn btn-outline btn-sm" id="btnBulkCategoria" onclick="bulkAtribuirCategoria()" disabled>Atribuir categoria</button>
-  <button class="btn btn-outline btn-sm text-danger" onclick="bulkDelete()" style="border-color: rgba(244, 63, 94, 0.3);">
-    Excluir
-  </button>
-  <span id="bulkCatStatus" style="font-size:12px; color:var(--text-secondary);"></span>
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center;">
+    <div class="bulk-count"><span id="selectedCount">0</span> selecionados</div>
+    <button class="btn btn-primary btn-sm" id="bulkBtnEfetivar" onclick="bulkConciliar()">Efetivar Todos</button>
+    <button class="btn btn-outline btn-sm" id="bulkBtnConverter" onclick="bulkConverterTransferencia()" style="display:none;">Converter p/ transferência</button>
+    <button class="btn btn-outline btn-sm" id="bulkBtnCategoria" onclick="toggleBulkCategoria()" style="display:none;">Atribuir categoria</button>
+    <button class="btn btn-outline btn-sm" id="bulkBtnInverter" onclick="bulkInverterTransferencia()" style="display:none;">Inverter contas</button>
+    <button class="btn btn-outline btn-sm text-danger" id="bulkBtnExcluir" onclick="bulkDelete()" style="border-color: rgba(244, 63, 94, 0.3);">Excluir</button>
+  </div>
 </div>
 
 <!-- Removido <style> block pois foi movido para main.css -->
@@ -2798,67 +2805,162 @@
   }
 
   // Ações em massa
+  function getSelectionInfo() {
+    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
+    const items = checked.map(cb => {
+      const row = cb.closest('tr');
+      const btn = row ? row.querySelector('button[data-tipo]') : null;
+      const tipoRaw = (cb.dataset.tipo !== undefined && cb.dataset.tipo !== '') ? cb.dataset.tipo : (btn ? btn.dataset.tipo : null);
+      const tipo = (tipoRaw === null || tipoRaw === undefined || tipoRaw === '') ? null : parseInt(tipoRaw, 10);
+      return { id: cb.dataset.id, tipo: Number.isNaN(tipo) ? null : tipo };
+    });
+    const tipos = [...new Set(items.map(i => i.tipo).filter(t => t !== null))];
+    const allSimple = tipos.length > 0 && tipos.every(t => [1, 2, 3].includes(t));
+    const allTransfer = tipos.length > 0 && tipos.every(t => t === 4);
+    const sameType = tipos.length === 1;
+    return { items, ids: items.map(i => i.id), tipos, allSimple, allTransfer, sameType, count: items.length };
+  }
+
   function toggleSelectAll(cb) {
     const checkboxes = document.querySelectorAll('.row-checkbox');
-    checkboxes.forEach(c => c.checked = cb.checked);
+    checkboxes.forEach(c => { c.checked = cb.checked; });
     toggleRowSelection();
   }
 
   function toggleRowSelection() {
-    const selected = document.querySelectorAll('.row-checkbox:checked');
+    const info = getSelectionInfo();
     const bar = document.getElementById('bulkActionsBar');
     const count = document.getElementById('selectedCount');
-    
-    if (selected.length > 0) {
+
+    if (info.count > 0) {
       bar.classList.add('active');
-      count.innerText = selected.length;
+      count.innerText = info.count;
     } else {
       bar.classList.remove('active');
       const sa = document.getElementById('selectAllExtrato');
       if (sa) sa.checked = false;
+      toggleBulkCategoria(false);
+    }
+
+    // Regras de visibilidade das ações (apenas ações válidas para TODOS os selecionados)
+    const showConverter = info.allSimple && info.sameType;
+    const showCategoria = info.allSimple && info.sameType; // categoria depende do tipo; lote exige compatibilidade
+    const showInverter = info.allTransfer;
+
+    const btnConv = document.getElementById('bulkBtnConverter');
+    const btnCat = document.getElementById('bulkBtnCategoria');
+    const btnInv = document.getElementById('bulkBtnInverter');
+    if (btnConv) btnConv.style.display = showConverter ? '' : 'none';
+    if (btnCat) btnCat.style.display = showCategoria ? '' : 'none';
+    if (btnInv) btnInv.style.display = showInverter ? '' : 'none';
+
+    // Se o painel de categoria estiver aberto mas a seleção ficou incompatível, fecha
+    if (!showCategoria) toggleBulkCategoria(false);
+    if (showCategoria) syncBulkCategoriaOptions(info);
+
+    // Atualiza estado do "selecionar todos"
+    const all = document.querySelectorAll('.row-checkbox');
+    const sel = document.querySelectorAll('.row-checkbox:checked');
+    const sa = document.getElementById('selectAllExtrato');
+    if (sa) sa.checked = all.length > 0 && sel.length === all.length;
+  }
+
+  function toggleBulkCategoria(force) {
+    const panel = document.getElementById('bulkCategoriaPanel');
+    if (!panel) return;
+    const show = (typeof force === 'boolean') ? force : (panel.style.display === 'none');
+    if (show) {
+      const info = getSelectionInfo();
+      if (!(info.allSimple && info.sameType)) return;
+      syncBulkCategoriaOptions(info);
+    }
+    panel.style.display = show ? 'block' : 'none';
+  }
+
+  function syncBulkCategoriaOptions(info) {
+    const sel = document.getElementById('bulkCategoriaSelect');
+    const hint = document.getElementById('bulkCategoriaHint');
+    if (!sel) return;
+    const tipo = (info && info.tipos && info.tipos.length === 1) ? info.tipos[0] : null;
+    // Mapa de compatibilidade (classe categoria -> tipos permitidos)
+    // classe 0 = neutra, 1 = receita, 2 = despesa, 3 = despesa (legado), etc.
+    const permitidasPorTipo = { 1: new Set([0, 1]), 2: new Set([0, 2, 3]), 3: new Set([0, 3]) };
+    const permitidas = tipo ? (permitidasPorTipo[tipo] || new Set([0,1,2,3])) : null;
+
+    Array.from(sel.options).forEach((opt, idx) => {
+      if (idx === 0) { opt.hidden = false; opt.disabled = false; return; }
+      const classe = parseInt(opt.dataset.classe || '0', 10);
+      const ok = !permitidas || permitidas.has(Number.isNaN(classe) ? 0 : classe);
+      opt.hidden = !ok;
+      opt.disabled = !ok;
+    });
+
+    // Se a opção selecionada ficou inválida, limpa
+    if (sel.selectedOptions.length && sel.selectedOptions[0].disabled) sel.value = '';
+    if (hint) {
+      if (tipo === 1) hint.textContent = 'Mostrando categorias compatíveis com Receita.';
+      else if (tipo === 2) hint.textContent = 'Mostrando categorias compatíveis com Investimento/Despesa.';
+      else if (tipo === 3) hint.textContent = 'Mostrando categorias compatíveis com Despesa.';
+      else hint.textContent = 'Selecione lançamentos do mesmo tipo para atribuir categoria em lote.';
+    }
+  }
+
+  async function bulkAplicarCategoria() {
+    const info = getSelectionInfo();
+    if (!(info.allSimple && info.sameType)) {
+      return showAlertModal('Selecione apenas lançamentos do mesmo tipo (receita/despesa/investimento) para atribuir categoria em lote.', { title: 'Atenção' });
+    }
+    const sel = document.getElementById('bulkCategoriaSelect');
+    const categoriaId = sel ? parseInt(sel.value, 10) : NaN;
+    if (!categoriaId) return showAlertModal('Selecione uma categoria.', { title: 'Atenção' });
+
+    const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
+      || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
+      || '';
+    const headers = { 'Content-Type': 'application/json' };
+    if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
+
+    try {
+      const resp = await fetch('/extrato/categoria-lote', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ operacao_ids: info.ids.map(id => parseInt(id, 10)), categoria_id: categoriaId })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        return showAlertModal(data.error || 'Erro ao aplicar categoria em lote.', { title: 'Erro' });
+      }
+      // Recarrega mantendo filtros/período (mais simples e consistente)
+      window.location.reload();
+    } catch (e) {
+      return showAlertModal('Erro de rede ao aplicar categoria em lote.', { title: 'Erro' });
     }
   }
 
   let _bulkConverterIds = [];
 
   async function bulkConverterTransferencia() {
-    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
-    const ids = checked.map(cb => cb.dataset.id);
-    if (ids.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
-
-    const tipos = [...new Set(checked.map(cb => {
-      const row = cb.closest('tr');
-      const btn = row ? row.querySelector('button[data-tipo]') : null;
-      return btn ? btn.dataset.tipo : null;
-    }).filter(Boolean))];
-    if (tipos.length > 1) {
-      return showAlertModal('Selecione apenas lançamentos do mesmo tipo (ex.: só despesas ou só receitas) para converter em lote.', { title: 'Atenção' });
-    }
-    if (tipos.length === 1 && !['1','2','3'].includes(tipos[0])) {
-      return showAlertModal('Apenas lançamentos simples (receita/despesa/investimento) podem ser convertidos.', { title: 'Atenção' });
+    const info = getSelectionInfo();
+    if (info.count === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
+    if (!(info.allSimple && info.sameType)) {
+      return showAlertModal('Selecione apenas lançamentos do mesmo tipo (somente receitas, somente despesas ou somente investimentos) para converter em lote.', { title: 'Atenção' });
     }
 
-    _bulkConverterIds = ids;
+    _bulkConverterIds = info.ids;
     document.getElementById('converter_op_id').value = 'bulk';
     document.getElementById('converter_conta_destino').value = '';
-    const tipo = tipos[0] || '3';
-    const label = (String(tipo) === '1') ? 'Conta de origem (de onde veio)' : 'Conta de destino (para onde foi)';
+    const tipo = String(info.tipos[0] || '3');
+    const label = (tipo === '1') ? 'Conta de origem (de onde veio)' : 'Conta de destino (para onde foi)';
     document.getElementById('labelConverterConta').innerText = label + ' (aplicada a todos os selecionados)';
     openModal('modalConverterTransf');
   }
 
   async function bulkInverterTransferencia() {
-    const checked = Array.from(document.querySelectorAll('.row-checkbox:checked'));
-    const items = checked.map(cb => {
-      const row = cb.closest('tr');
-      const btn = row ? row.querySelector('button[data-tipo]') : null;
-      return { id: cb.dataset.id, tipo: btn ? btn.dataset.tipo : null };
-    });
-    if (items.length === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
-    const naoTransf = items.filter(it => String(it.tipo) !== '4');
-    if (naoTransf.length) return showAlertModal('Selecione apenas transferências para inverter em lote.', { title: 'Atenção' });
+    const info = getSelectionInfo();
+    if (info.count === 0) return showAlertModal('Nenhum item selecionado.', { title: 'Atenção' });
+    if (!info.allTransfer) return showAlertModal('Selecione apenas transferências para inverter em lote.', { title: 'Atenção' });
 
-    if (!await showConfirmModal(`Inverter origem/destino de ${items.length} transferência(s)?`, { title: 'Inverter contas', okText: 'Inverter' })) return;
+    if (!await showConfirmModal(`Inverter origem/destino de ${info.count} transferência(s)?`, { title: 'Inverter contas', okText: 'Inverter' })) return;
 
     const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
       || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
@@ -2867,7 +2969,7 @@
     if (csrfToken) headers['X-CSRFToken'] = decodeURIComponent(csrfToken);
 
     let ok = 0, erros = [];
-    for (const it of items) {
+    for (const it of info.items) {
       try {
         const resp = await fetch(`/lancamentos/editar/${it.id}`);
         const data = await resp.json();
@@ -3038,202 +3140,6 @@
     } catch (e) { if (err) { err.textContent = e.message || 'Erro ao criar projeto.'; err.style.display = ''; } }
   }
 
-  // ===== Atribuição em lote de categoria (extrato) =====
-  const CATEGORIAS_SELECT = {{ categorias_select | default([]) | tojson | safe }};
-
-  function categoriasParaTipo(tipo) {
-    return CATEGORIAS_SELECT.filter(c => {
-      const classe = (c.classe === null || c.classe === undefined) ? 0 : Number(c.classe);
-      if (tipo === 1) return [0, 1].includes(classe);
-      if (tipo === 2) return [0, 2, 3].includes(classe);
-      if (tipo === 3) return [0, 3].includes(classe);
-      return true;
-    });
-  }
-
-  function getSelectedRows() {
-    return Array.from(document.querySelectorAll('.row-checkbox:checked')).map(cb => {
-      const row = cb.closest('tr');
-      return { id: parseInt(cb.dataset.id, 10), tipo: parseInt(cb.dataset.tipo || row?.dataset?.tipo || '0', 10), cb, row };
-    }).filter(x => x.id);
-  }
-
-  function getSelectedTipos() {
-    return Array.from(new Set(getSelectedRows().map(x => x.tipo)));
-  }
-
-  function categoriasParaTipos(tipos) {
-    if (!tipos.length) return CATEGORIAS_SELECT;
-    return CATEGORIAS_SELECT.filter(c => tipos.every(t => categoriasParaTipo(t).some(x => x.id === c.id)));
-  }
-
-  function aplicarRegraTipoCategoria() {
-    const tipos = getSelectedTipos();
-    const lockTipo = tipos.length === 1 ? tipos[0] : null;
-    document.querySelectorAll('.row-checkbox').forEach(cb => {
-      if (cb.checked) return;
-      const tipo = parseInt(cb.dataset.tipo || cb.closest('tr')?.dataset?.tipo || '0', 10);
-      if (lockTipo !== null) {
-        // quando há seleção, bloqueia tipos diferentes (inclui transferências quando seleção é de categoria)
-        if (tipo !== lockTipo) {
-          cb.disabled = true;
-          cb.closest('tr')?.classList.add('row-tipo-bloqueado');
-        } else {
-          cb.disabled = false;
-          cb.closest('tr')?.classList.remove('row-tipo-bloqueado');
-        }
-      } else {
-        cb.disabled = false;
-        cb.closest('tr')?.classList.remove('row-tipo-bloqueado');
-      }
-    });
-
-    // atribuição de categoria não disponível para transferências (ou seleção inválida)
-    const btnCat = document.getElementById('btnBulkCategoria');
-    const inputCat = document.getElementById('bulkCatInput');
-    const catDisponivel = lockTipo !== null && [1,2,3].includes(lockTipo);
-    if (btnCat) btnCat.disabled = !catDisponivel;
-    if (inputCat) inputCat.disabled = !catDisponivel;
-    if (!catDisponivel) {
-      if (inputCat) inputCat.placeholder = (lockTipo && ![1,2,3].includes(lockTipo)) ? 'Categoria indisponível p/ transferência' : 'Categoria...';
-    } else {
-      if (inputCat) inputCat.placeholder = 'Buscar categoria...';
-    }
-  }
-
-  // Hook no toggle existente
-  const _origToggleRowSelection = typeof toggleRowSelection === 'function' ? toggleRowSelection : null;
-  window.toggleRowSelection = function() {
-    if (_origToggleRowSelection) _origToggleRowSelection();
-    aplicarRegraTipoCategoria();
-  };
-  const _origToggleSelectAll = typeof toggleSelectAll === 'function' ? toggleSelectAll : null;
-  window.toggleSelectAll = function(cb) {
-    const checks = Array.from(document.querySelectorAll('.row-checkbox'));
-    if (cb.checked) {
-      const selectedTipos = getSelectedTipos();
-      let anchorTipo = selectedTipos.length === 1 ? selectedTipos[0] : null;
-      if (anchorTipo === null) {
-        const first = checks.find(c => !c.disabled);
-        anchorTipo = first ? parseInt(first.dataset.tipo || first.closest('tr')?.dataset?.tipo || '0', 10) : null;
-      }
-      checks.forEach(c => {
-        const tipo = parseInt(c.dataset.tipo || c.closest('tr')?.dataset?.tipo || '0', 10);
-        c.checked = (anchorTipo === null || tipo === anchorTipo) && !c.disabled;
-      });
-    } else {
-      checks.forEach(c => { c.checked = false; });
-    }
-    window.toggleRowSelection();
-  };
-
-  function closeBulkCatMenu() {
-    document.getElementById('bulkCatMenu')?.classList.remove('open');
-  }
-  function openBulkCatMenu() {
-    const menu = document.getElementById('bulkCatMenu');
-    const input = document.getElementById('bulkCatInput');
-    if (!menu || !input) return;
-    const tipos = getSelectedTipos().filter(t => [1,2,3].includes(t));
-    const q = (input.value || '').trim().toLowerCase();
-    const items = categoriasParaTipos(tipos).filter(c => !q || c.nome.toLowerCase().includes(q));
-    menu.innerHTML = '';
-    if (!items.length) {
-      menu.innerHTML = '<div class="cat-picker-empty">Nenhuma categoria compatível</div>';
-    } else {
-      items.forEach(c => {
-        const div = document.createElement('div');
-        div.className = 'cat-picker-item';
-        div.textContent = c.nome;
-        div.onmousedown = (e) => {
-          e.preventDefault();
-          input.value = c.nome;
-          document.getElementById('bulkCatValue').value = String(c.id);
-          closeBulkCatMenu();
-        };
-        menu.appendChild(div);
-      });
-    }
-    menu.classList.add('open');
-  }
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.cat-picker')) closeBulkCatMenu();
-  });
-
-  function setBulkCatStatus(msg, ok) {
-    const el = document.getElementById('bulkCatStatus');
-    if (!el) return;
-    el.textContent = msg || '';
-    el.style.color = ok === true ? '#10B981' : (ok === false ? '#F87171' : 'var(--text-secondary)');
-  }
-
-  async function bulkAtribuirCategoria() {
-    const rows = getSelectedRows();
-    const ids = rows.map(r => r.id);
-    const categoriaId = parseInt(document.getElementById('bulkCatValue')?.value || '0', 10);
-    if (!ids.length) { setBulkCatStatus('Selecione lançamentos.', false); return; }
-    if (!categoriaId) { setBulkCatStatus('Selecione uma categoria.', false); return; }
-
-    const tipos = Array.from(new Set(rows.map(r => r.tipo)));
-    if (tipos.some(t => ![1,2,3].includes(t))) {
-      setBulkCatStatus('Só receita/despesa/investimento.', false);
-      return;
-    }
-
-    setBulkCatStatus('Aplicando...', null);
-    try {
-      const csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content
-        || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1]
-        || '';
-      const resp = await fetch('/extrato/categoria-lote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': decodeURIComponent(csrfToken) },
-        credentials: 'same-origin',
-        body: JSON.stringify({ operacao_ids: ids, categoria_id: categoriaId })
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.ok) {
-        setBulkCatStatus(data.error || 'Erro ao aplicar.', false);
-        return;
-      }
-      const nome = data.categoria_nome || '';
-      (data.updated_ids || ids).forEach(opId => {
-        const row = document.querySelector(`tr[data-op-id="${opId}"]`);
-        if (!row) return;
-        const tds = row.querySelectorAll('td');
-        // coluna categoria: com conta => index 4 (0 chk,1 data,2 conta,3 desc,4 cat), sem conta => 3
-        const hasConta = {{ 'true' if not conta_id else 'false' }};
-        const catCell = tds[hasConta ? 4 : 3];
-        if (catCell) {
-          let badge = catCell.querySelector('.badge');
-          if (!badge) { badge = document.createElement('span'); badge.className = 'badge badge-muted'; catCell.innerHTML = ''; catCell.appendChild(badge); }
-          badge.textContent = nome;
-          badge.className = 'badge badge-muted';
-          badge.title = nome;
-        }
-        const cb = row.querySelector('.row-checkbox');
-        if (cb) cb.checked = false;
-      });
-      const inp = document.getElementById('bulkCatInput');
-      const hid = document.getElementById('bulkCatValue');
-      if (inp) inp.value = '';
-      if (hid) hid.value = '';
-      window.toggleRowSelection();
-      setBulkCatStatus(`Categoria aplicada (${(data.updated_ids||ids).length}).`, true);
-      setTimeout(() => setBulkCatStatus('', null), 2500);
-    } catch (e) {
-      setBulkCatStatus('Erro de rede.', false);
-    }
-  }
 </script>
-
-<style>
-  .cat-picker-menu { display:none; position:absolute; left:0; right:0; top:calc(100% + 4px); background:var(--bg-surface,#1b1b24); border:1px solid var(--border,#333); border-radius:8px; max-height:240px; overflow-y:auto; z-index:50; box-shadow:0 8px 24px rgba(0,0,0,.35); }
-  .cat-picker-menu.open { display:block; }
-  .cat-picker-item { padding:8px 10px; font-size:13px; cursor:pointer; color:var(--text-primary); }
-  .cat-picker-item:hover { background:var(--bg-hover,#2a2933); }
-  .cat-picker-empty { padding:8px 10px; font-size:12px; color:var(--text-secondary); }
-  .row-tipo-bloqueado { opacity: .45; }
-</style>
 
 {% endblock %}

@@ -235,6 +235,48 @@ async def extrato_unificado(
     })
 
 
+@router.post("/categoria-lote")
+async def extrato_categoria_lote(
+    request: Request,
+    sessao=Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "JSON inválido"})
+
+    ids = body.get("operacao_ids")
+    categoria_id = body.get("categoria_id")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        return JSONResponse(status_code=422, content={"ok": False, "error": "operacao_ids inválido"})
+    if isinstance(categoria_id, bool) or not isinstance(categoria_id, int):
+        return JSONResponse(status_code=422, content={"ok": False, "error": "categoria_id inválido"})
+
+    cat = db.query(Categoria).filter(Categoria.categorias_id == categoria_id).first()
+    if not cat:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Categoria não encontrada"})
+
+    ops = db.query(Operacao).filter(Operacao.operacoes_id.in_(ids), Operacao.operacoes_validacao == 1).all()
+    found = {o.operacoes_id for o in ops}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Lançamento não encontrado", "missing": missing})
+
+    classe = cat.categorias_classe if cat.categorias_classe is not None else 0
+    atualizados = []
+    for op in ops:
+        if op.operacoes_tipo not in (1, 2, 3):
+            return JSONResponse(status_code=422, content={"ok": False, "error": f"Tipo não permitido (op {op.operacoes_id})"})
+        permitidas = {1: {0, 1}, 2: {0, 2, 3}, 3: {0, 3}}.get(op.operacoes_tipo, {0, 1, 2, 3})
+        if classe not in permitidas:
+            return JSONResponse(status_code=422, content={"ok": False, "error": f"Categoria incompatível com o tipo do lançamento (op {op.operacoes_id})"})
+        op.operacoes_categoria = categoria_id
+        atualizados.append(op.operacoes_id)
+
+    db.commit()
+    return JSONResponse(content={"ok": True, "updated": len(atualizados), "ids": atualizados})
+
 @router.get("/conta/{conta_id}", response_class=HTMLResponse)
 async def extrato_por_conta(
     request: Request,
@@ -351,7 +393,6 @@ async def extrato_por_conta(
         "hoje": date.today(),
         "data_saldo_anterior": date(y, m, 1) - timedelta(days=1) if m and y else None,
     })
-
 
 
 @router.post("/categoria-lote")
