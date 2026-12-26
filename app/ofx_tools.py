@@ -233,28 +233,44 @@ def analisar_ofx(
 
         # Se não houve match forte na mesma conta, mas a sugestão encontrou
         # contraparte de transferência já existente, vincula o par da mesma conta.
+        # Link estrutural (par de transferência) tem prioridade: mesmo que o FITID
+        # do par seja diferente/ausente, o lançamento correto é o par existente.
         if classif != "MATCH_FORTE" and sugestao_transferencia and sugestao_transferencia.get("operacao_contraparte_id"):
             contraparte = db.query(Operacao).filter(
                 Operacao.operacoes_id == sugestao_transferencia["operacao_contraparte_id"]
             ).first()
+            par_mesma_conta = None
             if contraparte and contraparte.operacoes_transf_rel:
                 par_mesma_conta = db.query(Operacao).filter(
                     Operacao.operacoes_id == contraparte.operacoes_transf_rel,
                     Operacao.operacoes_validacao == 1,
                 ).first()
-                if par_mesma_conta and (not conta_efetiva or par_mesma_conta.operacoes_conta == conta_efetiva):
-                    fitid_par = getattr(par_mesma_conta, "operacoes_fitid", None)
-                    if not fitid_par or fitid_par == ofx.get("fitid"):
-                        score_par, detalhes_par = _calcular_score(ofx, par_mesma_conta)
-                        if fitid_par == ofx.get("fitid"):
-                            score, detalhes, melhor = score_par, detalhes_par, par_mesma_conta
-                        else:
-                            detalhes_par = detalhes_par or {"regras": []}
-                            detalhes_par.setdefault("regras", []).append("Vínculo por contraparte de transferência existente")
-                            score = max(score_par, THRESHOLD_FRACO)
-                            detalhes = detalhes_par
-                            melhor = par_mesma_conta
-                        classif = _classificar(score)
+            # Fallback: tenta localizar par pela mesma conta/grupo/valor quando não há transf_rel
+            if not par_mesma_conta and contraparte and getattr(contraparte, "operacoes_grupo_id", None):
+                q_par = db.query(Operacao).filter(
+                    Operacao.operacoes_grupo_id == contraparte.operacoes_grupo_id,
+                    Operacao.operacoes_validacao == 1,
+                    Operacao.operacoes_id != contraparte.operacoes_id,
+                )
+                if conta_efetiva:
+                    q_par = q_par.filter(Operacao.operacoes_conta == conta_efetiva)
+                par_mesma_conta = q_par.first()
+
+            if par_mesma_conta and (not conta_efetiva or par_mesma_conta.operacoes_conta == conta_efetiva):
+                fitid_par = getattr(par_mesma_conta, "operacoes_fitid", None)
+                score_par, detalhes_par = _calcular_score(ofx, par_mesma_conta)
+                detalhes_par = detalhes_par or {"regras": []}
+                if fitid_par == ofx.get("fitid"):
+                    score, detalhes, melhor = score_par, detalhes_par, par_mesma_conta
+                else:
+                    detalhes_par.setdefault("regras", []).append("Vínculo por par de transferência existente (mesma conta)")
+                    if fitid_par:
+                        detalhes_par.setdefault("regras", []).append("Lançamento já tinha FITID diferente (será substituído ao efetivar)")
+                    # evidência estrutural forte: sobe para pelo menos MATCH_FRACO (acionável)
+                    score = max(score_par, THRESHOLD_FRACO)
+                    detalhes = detalhes_par
+                    melhor = par_mesma_conta
+                classif = _classificar(score)
 
         resultado.append({
             "fitid":         ofx["fitid"],
