@@ -899,8 +899,8 @@ async def converter_para_transferencia(
     if op.operacoes_transf_rel:
         return JSONResponse(status_code=400, content={"erro": "Este lançamento já é uma transferência"})
 
-    # Valor original (sempre positivo no banco para R/D)
-    valor_original = float(op.operacoes_valor)
+    # Valor absoluto do lançamento original (no banco despesas podem estar negativas)
+    valor_original = abs(float(op.operacoes_valor or 0))
     
     # Determina se o original era Receita (1) ou Despesa (3)
     # Se era Receita, a 'conta' atual recebeu dinheiro. Então na transferência ela é o DESTINO.
