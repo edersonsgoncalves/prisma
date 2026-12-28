@@ -99,6 +99,8 @@ async def listar_dispositivos(
             "devices": devices,
             "pns_public_base_url": base_url,
             "pns_public_base_url_error": base_url_error,
+            "created_device_token": None,
+            "created_device_name": None,
         },
     )
 
@@ -172,6 +174,60 @@ async def criar_pareamento(
     response.headers["Cache-Control"] = "no-store"
     # código exibido apenas nesta resposta (não persistido/logado)
     return response
+
+
+@router.post("/manual-token", response_class=HTMLResponse)
+async def criar_token_manual(
+    request: Request,
+    device_name: str = Form(...),
+    sessao=Depends(require_login),
+    db: Session = Depends(get_db),
+):
+    owner_id = sessao.get("id")
+    name = (device_name or "").strip()
+    if not name or len(name) > 80:
+        return templates.TemplateResponse(
+            "error.html",
+            {"request": request, "sessao": sessao, "status_code": 422, "detail": "Nome do dispositivo deve ter 1..80 caracteres."},
+            status_code=422,
+        )
+
+    now = datetime.now()
+    token = secrets.token_urlsafe(32)
+    token_hash = _hash_code(token)
+    device = IngestDevice(
+        owner_id=owner_id,
+        name=name,
+        token_hash=token_hash,
+        revoked=0,
+        created_at=now,
+        last_seen_at=None,
+    )
+    db.add(device)
+    db.commit()
+    db.refresh(device)
+
+    devices = (
+        db.query(IngestDevice)
+        .filter(IngestDevice.owner_id == owner_id)
+        .order_by(IngestDevice.created_at.desc(), IngestDevice.id.desc())
+        .all()
+    )
+    base_url, base_url_error = _get_pns_public_base_url(db)
+    resp = templates.TemplateResponse(
+        "ingest_devices.html",
+        {
+            "request": request,
+            "sessao": sessao,
+            "devices": devices,
+            "pns_public_base_url": base_url,
+            "pns_public_base_url_error": base_url_error,
+            "created_device_token": token,
+            "created_device_name": name,
+        },
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @router.get("/pairing/claim", response_class=HTMLResponse)
