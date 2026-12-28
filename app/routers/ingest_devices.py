@@ -1,6 +1,7 @@
 """Gerenciamento de dispositivos de ingestão e pareamento por QR (rotas web autenticadas)."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -150,7 +151,10 @@ async def criar_pareamento(
     db.commit()
     db.refresh(pairing)
 
-    qr_payload = json.dumps({"v": 1, "url": base_url, "code": code}, separators=(",", ":"))
+    payload_obj = {"v": 1, "url": base_url, "code": code}
+    # QR como URL para câmeras normais abrirem uma página (código vai no fragmento, não ao servidor).
+    payload_b64 = base64.urlsafe_b64encode(json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
+    qr_payload = f"{base_url}/ingest/devices/pairing/claim#{payload_b64}"
     qr_svg = _qr_svg(qr_payload)
 
     response = templates.TemplateResponse(
@@ -160,12 +164,69 @@ async def criar_pareamento(
             "sessao": sessao,
             "pairing": pairing,
             "qr_svg": qr_svg,
+            "pair_code": code,
+            "pair_url": base_url,
             "expires_in_seconds": PAIRING_TTL_MINUTES * 60,
         },
     )
     response.headers["Cache-Control"] = "no-store"
-    # o código em texto puro sai de escopo aqui; nunca persistido/logado
+    # código exibido apenas nesta resposta (não persistido/logado)
     return response
+
+
+@router.get("/pairing/claim", response_class=HTMLResponse)
+async def pairing_claim_page(request: Request):
+    # Página pública: o código fica no fragmento (#...) e é lido só no browser.
+    html = """<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parear dispositivo - Prisma</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#13121B;color:#E4E1EE;font-family:system-ui,sans-serif}
+.card{max-width:520px;width:100%;background:#1B1B24;border:1px solid #464555;border-radius:16px;padding:24px}
+h1{margin:0 0 8px;font-size:22px}p{color:#C7C4D8;font-size:14px;line-height:1.5}
+.code{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid #464555;background:#1F1F28;color:#E4E1EE;font-family:monospace;font-size:12px}
+.btn{display:inline-block;margin-top:10px;padding:10px 14px;border-radius:8px;border:0;background:#4F46E5;color:#fff;font-weight:600;cursor:pointer}
+.muted{font-size:12px;color:#C7C4D8;margin-top:12px}
+.err{color:#fca5a5}
+</style></head><body><div class="card">
+<h1>Parear dispositivo</h1>
+<p id="msg">Lendo dados do pareamento...</p>
+<div id="box" style="display:none">
+  <p><b>URL do servidor</b></p>
+  <input id="url" class="code" readonly>
+  <p style="margin-top:12px"><b>Código de pareamento</b></p>
+  <input id="code" class="code" readonly>
+  <button class="btn" id="copy" type="button">Copiar código</button>
+  <p class="muted">Abra o app PNS e use a opção de pareamento (leitura de QR ou código manual, se disponível). Se o app ainda não tiver leitura de QR/código, ele precisa ser atualizado.</p>
+</div>
+<p id="err" class="err" style="display:none"></p>
+</div>
+<script>
+(function(){
+  function b64urlToUtf8(s){
+    s=s.replace(/-/g,'+').replace(/_/g,'/');
+    while(s.length%4) s+='=';
+    return decodeURIComponent(escape(atob(s)));
+  }
+  try{
+    var frag=(location.hash||'').replace(/^#/,'');
+    if(!frag) throw new Error('Dados ausentes no QR.');
+    var obj=JSON.parse(b64urlToUtf8(frag));
+    if(!obj.code||!obj.url) throw new Error('QR inválido.');
+    document.getElementById('msg').textContent='Use estes dados no app PNS para concluir o pareamento.';
+    document.getElementById('url').value=obj.url;
+    document.getElementById('code').value=obj.code;
+    document.getElementById('box').style.display='block';
+    document.getElementById('copy').onclick=function(){
+      navigator.clipboard.writeText(obj.code).then(function(){document.getElementById('copy').textContent='Copiado';});
+    };
+  }catch(e){
+    document.getElementById('msg').style.display='none';
+    var er=document.getElementById('err'); er.style.display='block'; er.textContent='Não foi possível ler o QR. ' + (e.message||'');
+  }
+})();
+</script></body></html>"""
+    return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/pairing/{pairing_id}/status")
