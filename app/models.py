@@ -339,6 +339,32 @@ class ContasMoeda(Base):
     contas_moedas_bandeira: Mapped[Optional[str]] = mapped_column(
         String(45), nullable=True
     )
+
+
+# ──────────────────────────────────────────────
+# CONFIGURAÇÕES (chave/valor simples)
+# ──────────────────────────────────────────────
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    setting_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    setting_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ──────────────────────────────────────────────
+# TOKENS DE REDEFINIÇÃO DE SENHA (uso único)
+# ──────────────────────────────────────────────
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("usuarios.usuario_id"))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("usuarios.usuario_id"), nullable=True)
     contas_moedas_cotacao: Mapped[Optional[Decimal]] = mapped_column(
         Numeric(10, 2), nullable=True
     )

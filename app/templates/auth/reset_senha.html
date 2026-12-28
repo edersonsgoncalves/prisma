@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Redefinir senha — Prisma</title>
+  <link rel="stylesheet" href="/static/css/main.css">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:#13121B; color:#E4E1EE; font-family:'Instrument Sans','Inter',system-ui,sans-serif; }
+    .wrap { width:100%; max-width:440px; }
+    .card { background:#1B1B24; border:1px solid #464555; border-radius:16px; padding:32px; box-shadow:0 8px 32px rgba(0,0,0,.25); }
+    h1 { margin:0 0 6px; font-size:24px; }
+    p { margin:0 0 18px; color:#C7C4D8; font-size:14px; }
+    .form-group { display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+    .form-label { font-size:13px; font-weight:600; color:#E4E1EE; }
+    .form-control { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #464555; background:#1F1F28; color:#E4E1EE; font-size:14px; box-sizing:border-box; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; width:100%; padding:10px 14px; border-radius:8px; border:0; background:#4F46E5; color:white; font-weight:600; cursor:pointer; }
+    .alert { padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:13px; }
+    .alert-error { background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.35); color:#fca5a5; }
+    .alert-success { background:rgba(34,197,94,.12); border:1px solid rgba(34,197,94,.35); color:#86efac; }
+    a { color:#a5b4fc; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Redefinir senha</h1>
+      <p>Defina uma nova senha para sua conta.</p>
+
+      {% if sucesso %}
+        <div class="alert alert-success">Senha redefinida com sucesso. Você já pode entrar.</div>
+        <p><a href="/login">Ir para o login</a></p>
+      {% elif erro and not valido %}
+        <div class="alert alert-error">{{ erro }}</div>
+        <p><a href="/login">Voltar ao login</a></p>
+      {% else %}
+        {% if erro %}<div class="alert alert-error">{{ erro }}</div>{% endif %}
+        <form method="post" action="/reset-senha">
+          <input type="hidden" name="csrftoken" value="{{ csrf_token(request) }}">
+          <input type="hidden" name="token" value="{{ token }}">
+          <div class="form-group">
+            <label class="form-label">Nova senha</label>
+            <input class="form-control" type="password" name="senha" required minlength="6" autocomplete="new-password">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Confirmar nova senha</label>
+            <input class="form-control" type="password" name="senha2" required minlength="6" autocomplete="new-password">
+          </div>
+          <button class="btn" type="submit">Salvar nova senha</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>

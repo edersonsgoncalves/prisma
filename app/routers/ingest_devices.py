@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.auth import require_login
 from app.database import get_db
 from app.models import IngestDevice, IngestPairingCode
+from app.settings_service import get_pns_public_base_url
 from app.templates import templates
 
 router = APIRouter(prefix="/ingest/devices", tags=["ingest-devices"])
@@ -31,32 +32,9 @@ def _hash_code(code: str) -> str:
     return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
-def _get_pns_public_base_url() -> tuple[str | None, str | None]:
-    """Lê e valida PNS_PUBLIC_BASE_URL. Nunca usa Host/X-Forwarded-Host."""
-    raw = (os.getenv("PNS_PUBLIC_BASE_URL") or "").strip()
-    if not raw:
-        return None, "PNS_PUBLIC_BASE_URL não configurada no ambiente."
-    url = raw.rstrip("/")
-    try:
-        parts = urlsplit(url)
-    except Exception:
-        return None, "PNS_PUBLIC_BASE_URL inválida."
-    scheme = (parts.scheme or "").lower()
-    allow_http = (os.getenv("PNS_PAIRING_ALLOW_INSECURE_HTTP") or "").lower() in {"1", "true", "yes", "on"}
-    if scheme == "https":
-        pass
-    elif scheme == "http" and allow_http:
-        pass
-    else:
-        return None, "PNS_PUBLIC_BASE_URL deve usar https:// (http:// apenas com PNS_PAIRING_ALLOW_INSECURE_HTTP=true em desenvolvimento)."
-    if not parts.netloc:
-        return None, "PNS_PUBLIC_BASE_URL inválida: host ausente."
-    if parts.username or parts.password:
-        return None, "PNS_PUBLIC_BASE_URL inválida: não deve conter credenciais."
-    if parts.path or parts.query or parts.fragment:
-        # permite apenas base sem path/query/fragment
-        return None, "PNS_PUBLIC_BASE_URL inválida: informe apenas a origem (sem caminho/query/fragment)."
-    return f"{scheme}://{parts.netloc}", None
+def _get_pns_public_base_url(db: Session | None = None) -> tuple[str | None, str | None]:
+    """Lê e valida PNS_PUBLIC_BASE_URL (DB > env). Nunca usa Host/X-Forwarded-Host."""
+    return get_pns_public_base_url(db)
 
 
 def _qr_svg(data: str) -> str:
@@ -111,7 +89,7 @@ async def listar_dispositivos(
         .order_by(IngestDevice.created_at.desc(), IngestDevice.id.desc())
         .all()
     )
-    base_url, base_url_error = _get_pns_public_base_url()
+    base_url, base_url_error = _get_pns_public_base_url(db)
     return templates.TemplateResponse(
         "ingest_devices.html",
         {
@@ -140,7 +118,7 @@ async def criar_pareamento(
             status_code=422,
         )
 
-    base_url, base_url_error = _get_pns_public_base_url()
+    base_url, base_url_error = _get_pns_public_base_url(db)
     if base_url_error:
         return templates.TemplateResponse(
             "error.html",
