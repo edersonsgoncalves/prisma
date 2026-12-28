@@ -143,7 +143,12 @@
         Sem categoria
       </a>
 
-      <a href="/configuracoes/api-agentes" class="nav-item {% if '/configuracoes' in request.url.path %}active{% endif %}">
+      <a href="/configuracoes/sistema" class="nav-item {% if request.url.path.startswith('/configuracoes/sistema') or request.url.path.startswith('/configuracoes/usuarios') %}active{% endif %}">
+        <span class="material-symbols-outlined nav-icon" aria-hidden="true">settings</span>
+        Sistema
+      </a>
+
+      <a href="/configuracoes/api-agentes" class="nav-item {% if request.url.path.startswith('/configuracoes/api-agentes') %}active{% endif %}">
         <span class="material-symbols-outlined nav-icon" aria-hidden="true">vpn_key</span>
         API de Agentes
       </a>
