@@ -16,7 +16,7 @@
 
       {% if pair_code %}
       <div id="manual-code-area" style="margin-bottom:16px; text-align:left;">
-        <p class="text-muted" style="font-size:12px; margin-bottom:6px;">Sem leitor de QR no app? Copie o código e use no pareamento manual (se disponível no app):</p>
+        <p class="text-muted" style="font-size:12px; margin-bottom:6px;">Sem leitor de QR no app? Copie o código e cole no app — ele já é o token do dispositivo (método automático/manual do app):</p>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <input id="pairCodeInput" class="form-control" type="text" readonly value="{{ pair_code }}" style="flex:1; min-width:220px; font-family:monospace; font-size:12px;">
           <button type="button" class="btn btn-sm" style="background:var(--card-bg); border:1px solid var(--border);" onclick="navigator.clipboard.writeText(document.getElementById('pairCodeInput').value).then(()=>{this.textContent='Copiado'; setTimeout(()=>this.textContent='Copiar código',1500);}).catch(()=>{})">Copiar código</button>
@@ -27,11 +27,11 @@
 
       <div id="status-area" style="margin-bottom:16px;">
         <p id="countdown" style="font-size:14px; font-weight:600;">Expira em 05:00</p>
-        <p class="text-muted" style="font-size:12px; margin-top:4px;">A página verifica o status a cada 3 segundos.</p>
+        <p class="text-muted" style="font-size:12px; margin-top:4px;">Conecte o aparelho antes de expirar; se não conectar, o código é revogado e você precisará gerar um novo. A página verifica o status a cada 3 segundos.</p>
       </div>
 
       <div class="alert alert-warning" style="text-align:left; margin-bottom:16px;">
-        Este QR vincula um celular à sua conta. Não compartilhe.
+        Este QR/código é também o token de acesso do dispositivo à sua conta. Não compartilhe.
       </div>
 
       <div class="flex gap-2 justify-center flex-wrap">

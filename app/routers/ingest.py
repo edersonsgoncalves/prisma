@@ -296,6 +296,18 @@ async def ingest_notifications(
         logger.warning("ingest rate limited device_id=%s ip=%s path=%s", device.id, ip, request.url.path)
         return _rate_limited()
 
+    # Conexão autenticada registrada imediata (persiste mesmo se o payload for inválido):
+    # alimenta último acesso e conclui o pareamento cujo código foi usado como token.
+    auth_time = datetime.now()
+    device.last_seen_at = auth_time
+    db.add(device)
+    (
+        db.query(IngestPairingCode)
+        .filter(IngestPairingCode.device_id == device.id, IngestPairingCode.used_at.is_(None))
+        .update({IngestPairingCode.used_at: auth_time}, synchronize_session=False)
+    )
+    db.commit()
+
     try:
         payload_obj = json.loads(raw_body.decode("utf-8"))
     except Exception:
@@ -320,9 +332,6 @@ async def ingest_notifications(
                 status_code=422,
                 content={"detail": f"Moeda não suportada: {', '.join(unsupported)}. Use BRL ou uma moeda cadastrada em contas_moedas."},
             )
-
-    device.last_seen_at = datetime.now()
-    db.add(device)
 
     inserted = 0
     duplicates = 0
@@ -410,8 +419,6 @@ async def pair_device(request: Request, db: Session = Depends(get_db)):
 
     code_hash = _hash_token(payload.code)
     now = datetime.now()
-    token = secrets.token_urlsafe(32)
-    token_hash = _hash_token(token)
 
     try:
         # Gate atômico: marca como usado somente se ainda ativo.
@@ -455,20 +462,33 @@ async def pair_device(request: Request, db: Session = Depends(get_db)):
             _register_auth_fail(ip)
             return _pair_generic_404()
 
-        device = IngestDevice(
-            owner_id=pairing.owner_id,
-            name=pairing.device_name,
-            token_hash=token_hash,
-            revoked=0,
-            created_at=now,
-            last_seen_at=None,
-        )
-        db.add(device)
-        db.flush()
+        device = None
+        if pairing.device_id is not None:
+            # O dispositivo já foi criado junto com o pareamento (código == token).
+            device = db.query(IngestDevice).filter(IngestDevice.id == pairing.device_id).first()
+            if device is None or device.revoked != 0:
+                db.rollback()
+                _register_auth_fail(ip)
+                logger.warning("ingest pair fail ip=%s reason=device_missing_or_revoked", ip)
+                return _pair_generic_404()
+            token = payload.code
+        else:
+            # Compatibilidade: pareamento antigo sem dispositivo pré-criado.
+            token = secrets.token_urlsafe(32)
+            device = IngestDevice(
+                owner_id=pairing.owner_id,
+                name=pairing.device_name,
+                token_hash=_hash_token(token),
+                revoked=0,
+                created_at=now,
+                last_seen_at=None,
+            )
+            db.add(device)
+            db.flush()
+            pairing.device_id = device.id
+            db.add(pairing)
         device_id = device.id
         device_name = pairing.device_name
-        pairing.device_id = device_id
-        db.add(pairing)
         db.commit()
     except Exception:
         db.rollback()

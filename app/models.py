@@ -339,6 +339,12 @@ class ContasMoeda(Base):
     contas_moedas_bandeira: Mapped[Optional[str]] = mapped_column(
         String(45), nullable=True
     )
+    contas_moedas_cotacao: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(10, 2), nullable=True
+    )
+    contas_moeda_cotacao_data: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True
+    )
 
 
 # ──────────────────────────────────────────────
@@ -365,12 +371,6 @@ class PasswordResetToken(Base):
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     created_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("usuarios.usuario_id"), nullable=True)
-    contas_moedas_cotacao: Mapped[Optional[Decimal]] = mapped_column(
-        Numeric(10, 2), nullable=True
-    )
-    contas_moeda_cotacao_data: Mapped[Optional[datetime]] = mapped_column(
-        DateTime, nullable=True
-    )
 
 
 # ──────────────────────────────────────────────
