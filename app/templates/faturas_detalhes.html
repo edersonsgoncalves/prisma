@@ -1163,6 +1163,11 @@
             <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
             {% endfor %}
           </optgroup>
+          <optgroup label="Cartão">
+            {% for c in contas_todas if c.tipo_conta == 4 %}
+            <option value="{{ c.conta_id }}">{{ c.nome_conta }} (Cartão)</option>
+            {% endfor %}
+          </optgroup>
           <optgroup label="Investimentos">
             {% for c in contas_todas if c.tipo_conta == 5 %}
             <option value="{{ c.conta_id }}">{{ c.nome_conta }} ({% if c.tipo_conta == 1 %}Conta Corrente{% elif c.tipo_conta == 2 %}Dinheiro{% elif c.tipo_conta in [3,6] %}Financeiro{% elif c.tipo_conta == 4 %}Cartão{% elif c.tipo_conta == 5 %}Investimentos{% else %}Conta{% endif %})</option>
@@ -1215,6 +1220,11 @@
             <optgroup label="Financeiro">
               {% for c in contas_todas if c.tipo_conta == 3 or c.tipo_conta == 6 %}
               <option value="{{ c.conta_id }}">{{ c.nome_conta }} (Financeiro)</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Cartão">
+              {% for c in contas_todas if c.tipo_conta == 4 %}
+              <option value="{{ c.conta_id }}">{{ c.nome_conta }} (Cartão)</option>
               {% endfor %}
             </optgroup>
             <optgroup label="Investimentos">
@@ -1647,9 +1657,25 @@ function fillEditForm(data, actionUrl) {
   form.action = actionUrl;
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
 
+  // Garante opção correspondente no select de contas. Sem opção com o valor
+  // (ex.: conta cartão), o select fica selectedIndex -1 e o navegador OMITE o
+  // campo do POST => 422 {"type":"missing","loc":["body","conta"]}.
+  const ensureSelectValue = (id, val) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const v = (val === null || val === undefined) ? '' : String(val);
+    if (v !== '' && !Array.from(sel.options).some(o => o.value === v)) {
+      const opt = document.createElement('option');
+      opt.value = v;
+      opt.textContent = 'Conta atual';
+      sel.appendChild(opt);
+    }
+    sel.value = v;
+  };
+
   setVal('edit_desc', data.descricao);
   setVal('edit_data', data.data);
-  setVal('edit_conta', data.conta);
+  ensureSelectValue('edit_conta', data.conta);
   setVal('edit_adicional', data.adicional_id);
   setVal('edit_projeto', data.projeto ? String(data.projeto) : '-1');
   toggleProjetoCampo('projetoCampoWrapFat', 'btnAtivarProjetoFat', !!data.projeto);
@@ -1670,7 +1696,7 @@ function fillEditForm(data, actionUrl) {
     document.getElementById('edit_conta_group').style.display = 'block';
     document.getElementById('edit_conta_destino_group').style.display = 'block';
     document.getElementById('edit_tipo_group').style.display = 'none';
-    setVal('edit_conta_destino', data.conta_destino);
+    ensureSelectValue('edit_conta_destino', data.conta_destino);
     if (actionUrl && actionUrl.startsWith('/lancamentos/editar/')) {
       form.action = `/lancamentos/editar-transferencia/${data.id}`;
     }

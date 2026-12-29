@@ -558,7 +558,7 @@ async def editar(
     request: Request,
     op_id: int,
     descricao: str = Form(...),
-    conta: int = Form(...),
+    conta: Optional[int] = Form(default=None),
     valor: str = Form(...),
     tipo: int = Form(...),
     data: str = Form(...),
@@ -577,6 +577,12 @@ async def editar(
     if not op:
         redirecionar = next_url or request.headers.get("referer") or "/dashboard"
         return RedirectResponse(url=redirecionar, status_code=303)
+
+    # Fallback: se o formulário não enviou `conta` (ex.: select sem opção para a
+    # conta cartão na página da fatura, o que omite o campo do POST), mantém a
+    # conta atual do lançamento em vez de falhar com 422.
+    if conta is None:
+        conta = op.operacoes_conta
 
     # Lançamento agrupado: pai (valor travado) e detalhes passam pelo serviço
     # para manter conservação Σ filhos = valor pai.
