@@ -137,9 +137,9 @@ def test_operacao_vinculada_a_outro_fitid_nao_da_match():
 
 
 def test_tipo_incompativel_limita_classificacao():
-    # OFX crédito vs operação despesa (tipo 3 -> D)
+    # OFX crédito vs operação despesa (valor negativo => D; o tipo é inferido pelo sinal)
     ofx = make_ofx(tipo="C", valor=100.00)
-    op = make_op(operacoes_valor=100.00, operacoes_tipo=3)
+    op = make_op(operacoes_valor=-100.00, operacoes_tipo=3)
     score, detalhes = _calcular_score(ofx, op)
     assert score < THRESHOLD_FRACO
     assert detalhes["tipo"] == "incompativel"
