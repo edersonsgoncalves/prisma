@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import secrets
 from datetime import datetime, timedelta
 
@@ -212,7 +213,7 @@ def test_pairing_isolation_status_and_cancel(client, db_session, user_a, user_b)
 
 
 def test_pairing_qr_uses_setting_not_host(client, db_session, user_a, monkeypatch):
-    import io, json, segno
+    import base64, io, json, segno
     import app.routers.ingest_devices as devmod
 
     monkeypatch.setenv("PNS_PUBLIC_BASE_URL", "https://public.example.com")
@@ -230,11 +231,16 @@ def test_pairing_qr_uses_setting_not_host(client, db_session, user_a, monkeypatc
     assert "evil.example" not in r.text
     assert r.headers.get("Cache-Control") == "no-store"
 
-    expected_payload = json.dumps({"v": 1, "url": "https://public.example.com", "code": known_code}, separators=(",", ":"))
+    # QR é URL de claim (câmera normal abre a página); fragmento carrega o payload.
+    payload_obj = {"v": 1, "url": "https://public.example.com", "code": known_code}
+    payload_b64 = base64.urlsafe_b64encode(json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
+    expected_qr = f"https://public.example.com/ingest/devices/pairing/claim#{payload_b64}"
     buf = io.BytesIO()
-    segno.make(expected_payload, error="M").save(buf, kind="svg", xmldecl=False, svgns=True, scale=4, border=2, dark="#000000", light="#ffffff")
+    segno.make(expected_qr, error="M").save(buf, kind="svg", xmldecl=False, svgns=True, scale=4, border=2, dark="#000000", light="#ffffff")
     expected_svg = buf.getvalue().decode("utf-8")
     assert expected_svg in r.text
+    # e o código fica visível para cópia manual (método automático do app)
+    assert known_code in r.text
 
 
 def test_pairing_no_setting_no_qr(client, db_session, user_a, monkeypatch):
@@ -329,5 +335,113 @@ def test_pairing_page_shows_warning_and_no_token(client, db_session, user_a):
     csrf = client.cookies.get("csrftoken")
     r = client.post("/ingest/devices/pairing", data={"device_name": "Cel", "csrftoken": csrf})
     assert r.status_code == 200
-    assert "Este QR vincula um celular à sua conta. Não compartilhe." in r.text
+    assert "é também o token de acesso do dispositivo" in r.text
     assert "<svg" in r.text.lower()
+
+
+def _extract_pair_code(html: str) -> str:
+    m = re.search(r'id="pairCodeInput"[^>]*value="([^"]+)"', html)
+    assert m, "código de pareamento não exibido na página"
+    return m.group(1)
+
+
+def _notif_payload():
+    return {"items": [{
+        "dedup_hash": "2" * 64,
+        "source_package": "com.bank.app",
+        "kind": "debit",
+        "amount": 9.99,
+        "merchant": "Loja Y",
+        "occurred_at": "2026-11-28T15:00:00Z",
+    }]}
+
+
+def test_pairing_code_works_directly_as_bearer(client, db_session, user_a):
+    # App PNS usa o código do pareamento direto como token (sem chamar /ingest/pair).
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post("/ingest/devices/pairing", data={"device_name": "Cel Auto", "csrftoken": csrf})
+    assert r.status_code == 200
+    code = _extract_pair_code(r.text)
+
+    # dispositivo já existe com hash do código (token == código)
+    token_hash = hashlib.sha256(code.encode()).hexdigest()
+    dev = db_session.query(IngestDevice).filter(IngestDevice.token_hash == token_hash).first()
+    assert dev is not None
+    assert dev.revoked == 0
+    assert dev.owner_id == user_a.usuario_id
+    assert dev.name == "Cel Auto"
+
+    notif = client.post("/ingest/notifications", headers={"Authorization": f"Bearer {code}"}, json=_notif_payload())
+    assert notif.status_code == 200
+    assert notif.json()["inserted"] == 1
+
+    # primeira autenticação conclui o pareamento
+    pairing = db_session.query(IngestPairingCode).filter(IngestPairingCode.owner_id == user_a.usuario_id).first()
+    assert pairing is not None
+    assert pairing.used_at is not None
+    db_session.refresh(dev)
+    assert dev.last_seen_at is not None
+
+
+def test_new_pairing_revokes_unused_previous_device(client, db_session, user_a):
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r1 = client.post("/ingest/devices/pairing", data={"device_name": "A", "csrftoken": csrf})
+    code1 = _extract_pair_code(r1.text)
+    dev1 = db_session.query(IngestDevice).filter(
+        IngestDevice.token_hash == hashlib.sha256(code1.encode()).hexdigest()
+    ).first()
+    assert dev1 is not None and dev1.revoked == 0
+
+    csrf = client.cookies.get("csrftoken")
+    r2 = client.post("/ingest/devices/pairing", data={"device_name": "B", "csrftoken": csrf})
+    assert r2.status_code == 200
+    db_session.refresh(dev1)
+    assert dev1.revoked == 1  # QR anterior não utilizado => token revogado
+
+
+def test_expired_pairing_revokes_unused_device(client, db_session, user_a):
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post("/ingest/devices/pairing", data={"device_name": "Cel", "csrftoken": csrf})
+    code = _extract_pair_code(r.text)
+    pairing = db_session.query(IngestPairingCode).filter(IngestPairingCode.owner_id == user_a.usuario_id).first()
+    pairing.expires_at = datetime.now() - timedelta(seconds=1)
+    db_session.commit()
+
+    r = client.get(f"/ingest/devices/pairing/{pairing.id}/status")
+    assert r.status_code == 200
+    assert r.json()["status"] == "expired"
+
+    dev = db_session.query(IngestDevice).filter(
+        IngestDevice.token_hash == hashlib.sha256(code.encode()).hexdigest()
+    ).first()
+    assert dev is not None
+    assert dev.revoked == 1
+
+    # token expirado não autentica mais
+    notif = client.post("/ingest/notifications", headers={"Authorization": f"Bearer {code}"}, json=_notif_payload())
+    assert notif.status_code == 401
+
+
+def test_cancel_pairing_revokes_unused_device(client, db_session, user_a):
+    login_client(client, "usera")
+    csrf = client.cookies.get("csrftoken")
+    r = client.post("/ingest/devices/pairing", data={"device_name": "Cel", "csrftoken": csrf})
+    code = _extract_pair_code(r.text)
+    pairing = db_session.query(IngestPairingCode).filter(IngestPairingCode.owner_id == user_a.usuario_id).first()
+
+    csrf = client.cookies.get("csrftoken")
+    r = client.post(f"/ingest/devices/pairing/{pairing.id}/cancel", data={"csrftoken": csrf})
+    assert r.status_code == 200
+    assert r.json()["status"] == "cancelled"
+
+    dev = db_session.query(IngestDevice).filter(
+        IngestDevice.token_hash == hashlib.sha256(code.encode()).hexdigest()
+    ).first()
+    assert dev is not None
+    assert dev.revoked == 1
+
+    notif = client.post("/ingest/notifications", headers={"Authorization": f"Bearer {code}"}, json=_notif_payload())
+    assert notif.status_code == 401

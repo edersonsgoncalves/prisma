@@ -18,7 +18,7 @@
 
   <div class="card p-4">
     <h2 style="font-size:16px; font-weight:600; margin-bottom:8px;">Parear novo celular</h2>
-    <p class="text-muted" style="font-size:13px; margin-bottom:12px;">Gere um QR code de uso único (5 minutos). O app PNS lê o QR e vincula o celular sem digitar token.</p>
+    <p class="text-muted" style="font-size:13px; margin-bottom:12px;">Gere um código de pareamento (uso único, 5 minutos). O código/QR já é o token do dispositivo: cole no app (método automático) ou escaneie, se o app suportar. Vários aparelhos podem ser cadastrados por conta.</p>
     {% if pns_public_base_url_error %}
       <div class="alert alert-danger" style="margin-bottom:12px;">{{ pns_public_base_url_error }}</div>
     {% endif %}

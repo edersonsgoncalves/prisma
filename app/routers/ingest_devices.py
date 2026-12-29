@@ -55,7 +55,7 @@ def _cleanup_old_codes(db: Session, owner_id: int, now: datetime) -> None:
 
 
 def _cancel_active_codes(db: Session, owner_id: int, now: datetime) -> None:
-    (
+    active = (
         db.query(IngestPairingCode)
         .filter(
             IngestPairingCode.owner_id == owner_id,
@@ -63,8 +63,47 @@ def _cancel_active_codes(db: Session, owner_id: int, now: datetime) -> None:
             IngestPairingCode.cancelled_at.is_(None),
             IngestPairingCode.expires_at > now,
         )
-        .update({IngestPairingCode.cancelled_at: now}, synchronize_session=False)
+        .all()
     )
+    for pairing in active:
+        pairing.cancelled_at = now
+        _revoke_unused_device(db, pairing)
+
+
+def _revoke_unused_device(db: Session, pairing: IngestPairingCode) -> bool:
+    """Revoga o dispositivo criado junto ao pareamento se ele ainda nunca conectou.
+
+    O código de pareamento é também o token do dispositivo; por isso um pareamento
+    cancelado/expirado sem uso precisa invalidar o token correspondente.
+    """
+    if pairing.device_id is None or pairing.used_at is not None:
+        return False
+    device = db.query(IngestDevice).filter(IngestDevice.id == pairing.device_id).first()
+    if device is not None and device.revoked == 0 and device.last_seen_at is None:
+        device.revoked = 1
+        db.add(device)
+        return True
+    return False
+
+
+def _expire_unused_devices(db: Session, owner_id: int, now: datetime) -> None:
+    """Revoga dispositivos de pareamentos expirados que nunca conectaram (lazy)."""
+    expired = (
+        db.query(IngestPairingCode)
+        .filter(
+            IngestPairingCode.owner_id == owner_id,
+            IngestPairingCode.used_at.is_(None),
+            IngestPairingCode.cancelled_at.is_(None),
+            IngestPairingCode.expires_at <= now,
+            IngestPairingCode.device_id.isnot(None),
+        )
+        .all()
+    )
+    changed = False
+    for pairing in expired:
+        changed = _revoke_unused_device(db, pairing) or changed
+    if changed:
+        db.commit()
 
 
 def _pairing_status(code: IngestPairingCode, now: datetime) -> str:
@@ -84,6 +123,7 @@ async def listar_dispositivos(
     db: Session = Depends(get_db),
 ):
     owner_id = sessao.get("id")
+    _expire_unused_devices(db, owner_id, datetime.now())
     devices = (
         db.query(IngestDevice)
         .filter(IngestDevice.owner_id == owner_id)
@@ -139,6 +179,20 @@ async def criar_pareamento(
         code = secrets.token_urlsafe(24)
     code_hash = _hash_code(code)
     expires_at = now + timedelta(minutes=PAIRING_TTL_MINUTES)
+
+    # O código de pareamento é também o token do dispositivo: o aparelho pode usá-lo
+    # direto como Bearer (app sem fluxo de troca via POST /ingest/pair).
+    device = IngestDevice(
+        owner_id=owner_id,
+        name=name,
+        token_hash=code_hash,
+        revoked=0,
+        created_at=now,
+        last_seen_at=None,
+    )
+    db.add(device)
+    db.flush()
+
     pairing = IngestPairingCode(
         owner_id=owner_id,
         code_hash=code_hash,
@@ -147,7 +201,7 @@ async def criar_pareamento(
         expires_at=expires_at,
         used_at=None,
         cancelled_at=None,
-        device_id=None,
+        device_id=device.id,
     )
     db.add(pairing)
     db.commit()
@@ -301,6 +355,9 @@ async def status_pareamento(
     if not pairing:
         return JSONResponse(status_code=404, content={"detail": "Pareamento não encontrado"})
     now = datetime.now()
+    # Revogação lazy de pareamento expirado sem uso (o código é o token do dispositivo).
+    _expire_unused_devices(db, owner_id, now)
+    db.refresh(pairing)
     return JSONResponse(
         content={"status": _pairing_status(pairing, now), "device_name": pairing.device_name}
     )
@@ -325,6 +382,8 @@ async def cancelar_pareamento(
     if pairing.used_at is None and pairing.cancelled_at is None and pairing.expires_at > now:
         pairing.cancelled_at = now
         db.add(pairing)
+        # cancelar o pareamento revoga o token recém-gerado se o aparelho nunca conectou
+        _revoke_unused_device(db, pairing)
         db.commit()
     return JSONResponse(content={"status": _pairing_status(pairing, now)})
 
@@ -349,6 +408,9 @@ async def pagina_pareamento(
             status_code=404,
         )
     now = datetime.now()
+    # Revogação lazy de pareamento expirado sem uso (o código é o token do dispositivo).
+    _expire_unused_devices(db, owner_id, now)
+    db.refresh(pairing)
     status = _pairing_status(pairing, now)
     response = templates.TemplateResponse(
         "ingest_pairing_status.html",
