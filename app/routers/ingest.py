@@ -222,6 +222,17 @@ def _unauthorized() -> JSONResponse:
     return JSONResponse(status_code=401, content={"detail": "Não autorizado"})
 
 
+def _log_auth_fail(request: Request, ip: str, reason: str, token: Optional[str] = None) -> None:
+    # Nunca loga o token/código em si; apenas metadados para diagnóstico.
+    logger.warning(
+        "ingest auth fail path=%s ip=%s reason=%s token_len=%s",
+        request.url.path,
+        ip,
+        reason,
+        len(token) if token else 0,
+    )
+
+
 def _rate_limited() -> JSONResponse:
     return JSONResponse(status_code=429, content={"detail": "Rate limit excedido"})
 
@@ -250,6 +261,7 @@ async def ingest_notifications(
     token = _extract_bearer(authorization)
     if not token:
         _register_auth_fail(ip)
+        _log_auth_fail(request, ip, "missing_or_malformed_bearer", None)
         return _unauthorized()
 
     token_hash = _hash_token(token)
@@ -260,14 +272,28 @@ async def ingest_notifications(
     )
     if not device:
         _register_auth_fail(ip)
+        # Distingue "token desconhecido" de "dispositivo revogado" p/ diagnóstico.
+        revoked = (
+            db.query(IngestDevice.id)
+            .filter(IngestDevice.token_hash == token_hash, IngestDevice.revoked != 0)
+            .first()
+        )
+        _log_auth_fail(
+            request,
+            ip,
+            "device_revoked" if revoked else "device_not_found_or_wrong_token",
+            token,
+        )
         return _unauthorized()
 
     # comparação em tempo constante sobre o hash encontrado (defesa em profundidade)
     if not hmac.compare_digest(device.token_hash, token_hash):
         _register_auth_fail(ip)
+        _log_auth_fail(request, ip, "hash_mismatch", token)
         return _unauthorized()
 
     if not _check_rate_limit(device.id):
+        logger.warning("ingest rate limited device_id=%s ip=%s path=%s", device.id, ip, request.url.path)
         return _rate_limited()
 
     try:
@@ -372,12 +398,14 @@ async def pair_device(request: Request, db: Session = Depends(get_db)):
         payload_obj = json.loads(raw_body.decode("utf-8"))
     except Exception:
         _register_auth_fail(ip)
+        logger.warning("ingest pair fail ip=%s reason=json_invalid", ip)
         return JSONResponse(status_code=422, content={"detail": "JSON inválido"})
 
     try:
         payload = PairRequest.model_validate(payload_obj)
     except ValidationError as e:
         _register_auth_fail(ip)
+        logger.warning("ingest pair fail ip=%s reason=invalid_payload", ip)
         return JSONResponse(status_code=422, content={"detail": json.loads(e.json())})
 
     code_hash = _hash_token(payload.code)
@@ -400,6 +428,21 @@ async def pair_device(request: Request, db: Session = Depends(get_db)):
         if result.rowcount != 1:
             db.rollback()
             _register_auth_fail(ip)
+            # Diagnóstico do motivo (sem expor o código).
+            row = (
+                db.query(IngestPairingCode)
+                .filter(IngestPairingCode.code_hash == code_hash)
+                .first()
+            )
+            if row is None:
+                reason = "pair_code_not_found"
+            elif row.used_at is not None:
+                reason = "pair_code_already_used"
+            elif row.cancelled_at is not None:
+                reason = "pair_code_cancelled"
+            else:
+                reason = "pair_code_expired"
+            logger.warning("ingest pair fail ip=%s reason=%s", ip, reason)
             return _pair_generic_404()
 
         pairing = (
@@ -436,5 +479,6 @@ async def pair_device(request: Request, db: Session = Depends(get_db)):
         status_code=200,
         content={"token": token, "device_id": device_id, "name": device_name},
     )
+    logger.info("ingest pair ok ip=%s device_id=%s name=%s", ip, device_id, device_name)
     resp.headers["Cache-Control"] = "no-store"
     return resp
